@@ -87,10 +87,13 @@ export class AuthService {
     );
   }
 
-  async loginWithPasskey(email: string) {
+  async loginWithPasskey(email?: string) {
+    const normalizedEmail = email?.trim();
+    const emailPayload = normalizedEmail ? { email: normalizedEmail } : {};
+
     // 1) Pegar opções
     const options = await firstValueFrom(
-      this.http.post<any>(`${this.apiUrl}/passkey/options`, { email })
+      this.http.post<any>(`${this.apiUrl}/passkey/options`, emailPayload)
     );
 
     // 2) Chamar biometria no browser
@@ -99,7 +102,7 @@ export class AuthService {
     // 3) Verificar e pegar JWT
     const verifyRes = await firstValueFrom(
       this.http.post<AuthResponse>(`${this.apiUrl}/passkey/verify`, {
-        email,
+        ...emailPayload,
         clientResponse: asseResp
       }).pipe(
         tap(res => this.saveToken(res))

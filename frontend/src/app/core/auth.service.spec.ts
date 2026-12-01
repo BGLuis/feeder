@@ -50,6 +50,15 @@ describe('AuthService', () => {
     await expect(promise).rejects.toMatchObject({ status: 503 });
   });
 
+  it('asks for discoverable passkey sign-in options without email when omitted', async () => {
+    const promise = service.loginWithPasskey();
+    const req = httpTesting.expectOne('/api/auth/passkey/options');
+    expect(req.request.body).toEqual({});
+    req.flush('Unavailable', { status: 503, statusText: 'Unavailable' });
+
+    await expect(promise).rejects.toMatchObject({ status: 503 });
+  });
+
   it('registers a passkey through the session route, without sending an email', async () => {
     const promise = service.registerPasskey();
     const req = httpTesting.expectOne('/api/auth/passkey/register/options');

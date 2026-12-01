@@ -14,6 +14,7 @@ import { FeedsScheduler } from '../src/feeds/feeds.scheduler';
 import { InitialSchema1793557165894 } from '../src/migrations/1793557165894-InitialSchema';
 import { DeduplicateSubscriptions1793557200000 } from '../src/migrations/1793557200000-DeduplicateSubscriptions';
 import { WebhookSecretToText1793557300000 } from '../src/migrations/1793557300000-WebhookSecretToText';
+import { PasskeyUsernamelessSupport1796166400000 } from '../src/migrations/1796166400000-PasskeyUsernamelessSupport';
 import { ScraperProcessor } from '../src/scraper/scraper.processor';
 import { Webhook } from '../src/webhooks/entities/webhook.entity';
 
@@ -56,6 +57,7 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
         InitialSchema1793557165894,
         DeduplicateSubscriptions1793557200000,
         WebhookSecretToText1793557300000,
+        PasskeyUsernamelessSupport1796166400000,
       ],
       synchronize: false,
     }).initialize();

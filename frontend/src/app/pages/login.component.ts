@@ -146,14 +146,10 @@ export class LoginComponent {
 
   async onLoginWithPasskey() {
     this.errorMessage.set('');
-    if (!this.email()) {
-      this.errorMessage.set('Please provide an email to use Passkey.');
-      return;
-    }
-
     this.loading.set(true);
     try {
-      await this.authService.loginWithPasskey(this.email());
+      const email = this.email().trim() || undefined;
+      await this.authService.loginWithPasskey(email);
       this.navigateAfterLogin();
     } catch (err) {
       this.errorMessage.set('Passkey authentication failed.');

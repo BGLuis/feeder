@@ -14,7 +14,7 @@ class MockAuthService {
     return this.loginRes;
   }
   
-  loginWithPasskey(email: string) {
+  loginWithPasskey(email?: string) {
     this.loginWithPasskeyArgs = [email];
     return Promise.resolve({});
   }
@@ -75,12 +75,13 @@ describe('LoginComponent', () => {
     expect(component.errorMessage()).toBe('');
   });
 
-  it('should require email for passkey login', async () => {
-    component.email.set('');
+  it('should allow passkey login without email (usernameless)', async () => {
+    component.email.set('   ');
     await component.onLoginWithPasskey();
-    
-    expect(authServiceMock.loginWithPasskeyArgs).toEqual([]);
-    expect(component.errorMessage()).toBe('Please provide an email to use Passkey.');
+
+    expect(authServiceMock.loginWithPasskeyArgs).toEqual([undefined]);
+    expect(component.errorMessage()).toBe('');
+    expect(navigateSpy).toHaveBeenCalledWith('/');
   });
 
   it('should navigate to returnUrl on successful passkey login', async () => {

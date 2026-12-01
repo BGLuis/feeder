@@ -132,4 +132,19 @@ describe('AuthController passkey routes', () => {
       id: 'x',
     });
   });
+
+  it('allows public passkey sign-in without email (usernameless)', async () => {
+    const server = app.getHttpServer();
+
+    await request(server).post('/auth/passkey/options').send({}).expect(201);
+    await request(server)
+      .post('/auth/passkey/verify')
+      .send({ clientResponse: { id: 'x' } })
+      .expect(201);
+
+    expect(authService.generatePasskeyOptions).toHaveBeenCalledWith(undefined);
+    expect(authService.verifyPasskey).toHaveBeenCalledWith(undefined, {
+      id: 'x',
+    });
+  });
 });

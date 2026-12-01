@@ -61,6 +61,22 @@ export class AuthService implements OnModuleDestroy {
     return (email ?? '').trim().toLowerCase();
   }
 
+  private extractChallengeFromClientResponse(
+    clientResponse: any,
+  ): string | null {
+    const encoded = clientResponse?.response?.clientDataJSON;
+    if (typeof encoded !== 'string' || !encoded) return null;
+    try {
+      const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+      const parsed = JSON.parse(decoded);
+      return typeof parsed?.challenge === 'string' && parsed.challenge
+        ? parsed.challenge
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   async register(email: string, password?: string) {
     email = this.normalizeEmail(email);
     const existing = await this.userRepository.findOne({ where: { email } });
@@ -97,12 +113,14 @@ export class AuthService implements OnModuleDestroy {
     };
   }
 
-  async generatePasskeyOptions(email: string) {
-    email = this.normalizeEmail(email);
-    const user = await this.userRepository.findOne({
-      where: { email },
-      relations: { credentials: true },
-    });
+  async generatePasskeyOptions(email?: string) {
+    const normalizedEmail = email?.trim() ? this.normalizeEmail(email) : null;
+    const user = normalizedEmail
+      ? await this.userRepository.findOne({
+          where: { email: normalizedEmail },
+          relations: { credentials: true },
+        })
+      : null;
 
     const options = await generateAuthenticationOptions({
       rpID: this.rpID,
@@ -115,39 +133,99 @@ export class AuthService implements OnModuleDestroy {
     });
 
     await this.redisClient.set(
-      `webauthn_challenge:${email}`,
-      options.challenge,
+      `webauthn_challenge:${options.challenge}`,
+      JSON.stringify({ email: normalizedEmail }),
       'EX',
       300,
     );
     return options;
   }
 
-  async verifyPasskey(email: string, clientResponse: any) {
-    email = this.normalizeEmail(email);
-    const user = await this.userRepository.findOne({
-      where: { email },
-      relations: { credentials: true },
-    });
-    if (!user) throw new UnauthorizedException('User not found');
-
-    const challengeKey = `webauthn_challenge:${email}`;
-    const expectedChallenge = await this.redisClient.get(challengeKey);
-    if (!expectedChallenge)
+  async verifyPasskey(email: string | undefined, clientResponse: any) {
+    const claimedChallenge =
+      this.extractChallengeFromClientResponse(clientResponse);
+    if (!claimedChallenge) {
       throw new BadRequestException('Challenge expired or not found');
+    }
+
+    const challengeKey = `webauthn_challenge:${claimedChallenge}`;
+    const rawChallengeState = await this.redisClient.get(challengeKey);
+    if (!rawChallengeState) {
+      throw new BadRequestException('Challenge expired or not found');
+    }
 
     // A challenge is single-use: consume it now, regardless of the outcome,
     // so a failed attempt cannot be replayed within the TTL.
     await this.redisClient.del(challengeKey);
 
-    const credential = user.credentials?.find(
-      (c) => c.credentialID === clientResponse.id,
-    );
-    if (!credential) throw new UnauthorizedException('Credential not found');
+    let challengeEmail: string | null = null;
+    try {
+      const parsed = JSON.parse(rawChallengeState);
+      challengeEmail =
+        typeof parsed?.email === 'string' ? parsed.email : null;
+    } catch {
+      throw new BadRequestException('Challenge expired or not found');
+    }
+
+    const requestEmail = email?.trim() ? this.normalizeEmail(email) : null;
+    if (challengeEmail && requestEmail && challengeEmail !== requestEmail) {
+      throw new UnauthorizedException('Verification failed');
+    }
+    const expectedEmail = challengeEmail ?? requestEmail;
+
+    const credentialId = clientResponse?.id;
+    if (typeof credentialId !== 'string' || !credentialId) {
+      throw new UnauthorizedException('Credential not found');
+    }
+
+    let user: User | null = null;
+    let credential: UserCredential | undefined;
+
+    if (expectedEmail) {
+      user = await this.userRepository.findOne({
+        where: { email: expectedEmail },
+        relations: { credentials: true },
+      });
+      if (!user) throw new UnauthorizedException('User not found');
+
+      credential = user.credentials?.find(
+        (c) => c.credentialID === credentialId,
+      );
+    } else {
+      const matched = await this.credentialRepository.findOne({
+        where: { credentialID: credentialId },
+        relations: { user: true },
+      });
+      if (matched?.user) {
+        credential = matched;
+        user = matched.user;
+      }
+    }
+
+    if (!user || !credential) {
+      throw new UnauthorizedException('Credential not found');
+    }
+
+    // Only enforce userHandle when the credential was registered with a stable
+    // webAuthnUserID, keeping legacy random-handle credentials compatible.
+    const encodedUserHandle = clientResponse?.response?.userHandle;
+    if (
+      credential.webAuthnUserID &&
+      typeof encodedUserHandle === 'string' &&
+      encodedUserHandle.length > 0
+    ) {
+      const decodedUserHandle = Buffer.from(
+        encodedUserHandle,
+        'base64url',
+      ).toString('utf8');
+      if (decodedUserHandle !== credential.webAuthnUserID) {
+        throw new UnauthorizedException('Verification failed');
+      }
+    }
 
     const verification = await verifyAuthenticationResponse({
       response: clientResponse,
-      expectedChallenge,
+      expectedChallenge: claimedChallenge,
       expectedOrigin: this.origin,
       expectedRPID: this.rpID,
       requireUserVerification: true,
@@ -180,6 +258,7 @@ export class AuthService implements OnModuleDestroy {
     const options = await generateRegistrationOptions({
       rpName: this.rpName,
       rpID: this.rpID,
+      userID: new Uint8Array(Buffer.from(user.id, 'utf8')),
       userName: user.email,
       attestationType: 'none',
       excludeCredentials: user.credentials?.map((cred) => ({
@@ -187,7 +266,7 @@ export class AuthService implements OnModuleDestroy {
         ...(cred.transports ? { transports: cred.transports } : {}),
       })),
       authenticatorSelection: {
-        residentKey: 'preferred',
+        residentKey: 'required',
         userVerification: 'required',
       },
     });
@@ -231,6 +310,7 @@ export class AuthService implements OnModuleDestroy {
     newCred.credentialPublicKey = Buffer.from(credential.publicKey);
     newCred.counter = credential.counter;
     newCred.transports = credential.transports ?? null;
+    newCred.webAuthnUserID = user.id;
     await this.credentialRepository.save(newCred);
 
     return { verified: true };

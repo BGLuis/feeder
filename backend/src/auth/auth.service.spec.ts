@@ -34,12 +34,12 @@ jest.mock('@simplewebauthn/server', () => ({
 describe('AuthService', () => {
   let service: AuthService;
   let userRepository: { findOne: jest.Mock; save: jest.Mock };
-  let credentialRepository: { save: jest.Mock };
+  let credentialRepository: { findOne: jest.Mock; save: jest.Mock };
   let jwtService: { sign: jest.Mock };
 
   beforeEach(async () => {
     userRepository = { findOne: jest.fn(), save: jest.fn() };
-    credentialRepository = { save: jest.fn() };
+    credentialRepository = { findOne: jest.fn(), save: jest.fn() };
     jwtService = { sign: jest.fn().mockReturnValue('token') };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -182,6 +182,27 @@ describe('AuthService', () => {
       expect(generateAuthenticationOptions).toHaveBeenCalledWith(
         expect.objectContaining({ allowCredentials: [] }),
       );
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'webauthn_challenge:login-challenge',
+        JSON.stringify({ email: 'nobody@b.com' }),
+        'EX',
+        300,
+      );
+    });
+
+    it('generates discoverable options with empty allowCredentials when email is omitted', async () => {
+      await service.generatePasskeyOptions();
+
+      expect(userRepository.findOne).not.toHaveBeenCalled();
+      expect(generateAuthenticationOptions).toHaveBeenCalledWith(
+        expect.objectContaining({ allowCredentials: [] }),
+      );
+      expect(redisMock.set).toHaveBeenCalledWith(
+        'webauthn_challenge:login-challenge',
+        JSON.stringify({ email: null }),
+        'EX',
+        300,
+      );
     });
   });
 
@@ -206,8 +227,13 @@ describe('AuthService', () => {
       );
       expect(generateRegistrationOptions).toHaveBeenCalledWith(
         expect.objectContaining({
+          userID: new Uint8Array(Buffer.from('user-1', 'utf8')),
           userName: 'a@b.com',
           excludeCredentials: [{ id: 'existing-cred' }],
+          authenticatorSelection: expect.objectContaining({
+            residentKey: 'required',
+            userVerification: 'required',
+          }),
         }),
       );
     });
@@ -268,6 +294,7 @@ describe('AuthService', () => {
           user,
           credentialID: 'new-cred',
           transports: ['internal', 'hybrid'],
+          webAuthnUserID: 'user-1',
         }),
       );
       expect(result).toEqual({ verified: true });
@@ -318,13 +345,18 @@ describe('AuthService', () => {
   });
 
   describe('verifyPasskey', () => {
+    const encodeClientData = (challenge: string) =>
+      Buffer.from(JSON.stringify({ challenge })).toString('base64url');
+
     it('never registers a credential or issues a token from an attestation response', async () => {
       userRepository.findOne.mockResolvedValueOnce({
         id: '1',
         email: 'victim@b.com',
         credentials: [{ credentialID: 'victim-cred' }],
       });
-      redisMock.get.mockResolvedValueOnce('challenge-abc');
+      redisMock.get.mockResolvedValueOnce(
+        JSON.stringify({ email: 'victim@b.com' }),
+      );
       (verifyRegistrationResponse as jest.Mock).mockResolvedValue({
         verified: true,
         registrationInfo: {
@@ -339,7 +371,10 @@ describe('AuthService', () => {
       await expect(
         service.verifyPasskey('victim@b.com', {
           id: 'attacker-cred',
-          response: { attestationObject: 'x' },
+          response: {
+            clientDataJSON: encodeClientData('challenge-abc'),
+            attestationObject: 'x',
+          },
         }),
       ).rejects.toThrow(UnauthorizedException);
 
@@ -354,25 +389,107 @@ describe('AuthService', () => {
         email: 'a@b.com',
         credentials: [],
       });
-      redisMock.get.mockResolvedValueOnce('challenge-abc');
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: 'a@b.com' }));
 
       await expect(
-        service.verifyPasskey('a@b.com', { id: 'unknown-cred' }),
+        service.verifyPasskey('a@b.com', {
+          id: 'unknown-cred',
+          response: { clientDataJSON: encodeClientData('challenge-abc') },
+        }),
       ).rejects.toThrow(UnauthorizedException);
 
-      expect(redisMock.del).toHaveBeenCalledWith('webauthn_challenge:a@b.com');
+      expect(redisMock.del).toHaveBeenCalledWith(
+        'webauthn_challenge:challenge-abc',
+      );
     });
 
     it('rejects when there is no stored challenge', async () => {
-      userRepository.findOne.mockResolvedValueOnce({
-        id: '1',
-        email: 'a@b.com',
-        credentials: [],
-      });
       redisMock.get.mockResolvedValueOnce(null);
 
-      await expect(service.verifyPasskey('a@b.com', {})).rejects.toThrow(
+      await expect(
+        service.verifyPasskey('a@b.com', {
+          response: { clientDataJSON: encodeClientData('challenge-abc') },
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects when clientDataJSON is missing', async () => {
+      await expect(service.verifyPasskey(undefined, {})).rejects.toThrow(
         BadRequestException,
+      );
+      expect(redisMock.get).not.toHaveBeenCalled();
+    });
+
+    it('authenticates without email (usernameless) including legacy credentials without webAuthnUserID', async () => {
+      const user = { id: 'u-1', email: 'a@b.com', role: 'user', name: 'A' };
+      const credential = {
+        credentialID: 'cred-1',
+        credentialPublicKey: Buffer.from([1, 2]),
+        counter: 1,
+        transports: ['internal'],
+        webAuthnUserID: null,
+        user,
+      };
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: null }));
+      credentialRepository.findOne.mockResolvedValueOnce(credential);
+      (verifyAuthenticationResponse as jest.Mock).mockResolvedValueOnce({
+        verified: true,
+        authenticationInfo: { newCounter: 2 },
+      });
+
+      const result = await service.verifyPasskey(undefined, {
+        id: 'cred-1',
+        response: {
+          clientDataJSON: encodeClientData('challenge-abc'),
+          userHandle: Buffer.from('legacy-random-handle').toString('base64url'),
+        },
+      });
+
+      expect(credentialRepository.findOne).toHaveBeenCalledWith({
+        where: { credentialID: 'cred-1' },
+        relations: { user: true },
+      });
+      expect(credential.counter).toBe(2);
+      expect(credentialRepository.save).toHaveBeenCalledWith(credential);
+      expect(result).toEqual({ access_token: 'token' });
+    });
+
+    it('rejects when userHandle mismatches stored webAuthnUserID', async () => {
+      const user = { id: 'u-1', email: 'a@b.com', role: 'user' };
+      credentialRepository.findOne.mockResolvedValueOnce({
+        credentialID: 'cred-1',
+        credentialPublicKey: Buffer.from([1, 2]),
+        counter: 1,
+        webAuthnUserID: 'u-1',
+        user,
+      });
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: null }));
+
+      await expect(
+        service.verifyPasskey(undefined, {
+          id: 'cred-1',
+          response: {
+            clientDataJSON: encodeClientData('challenge-abc'),
+            userHandle: Buffer.from('other-user').toString('base64url'),
+          },
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(verifyAuthenticationResponse).not.toHaveBeenCalled();
+    });
+
+    it('rejects when challenge email conflicts with verification email', async () => {
+      redisMock.get.mockResolvedValueOnce(
+        JSON.stringify({ email: 'first@b.com' }),
+      );
+
+      await expect(
+        service.verifyPasskey('second@b.com', {
+          id: 'cred-1',
+          response: { clientDataJSON: encodeClientData('challenge-abc') },
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(redisMock.del).toHaveBeenCalledWith(
+        'webauthn_challenge:challenge-abc',
       );
     });
 
@@ -389,15 +506,20 @@ describe('AuthService', () => {
           },
         ],
       });
-      redisMock.get.mockResolvedValueOnce('challenge-abc');
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: 'a@b.com' }));
       (verifyAuthenticationResponse as jest.Mock).mockRejectedValueOnce(
         new Error('malformed assertion'),
       );
 
       await expect(
-        service.verifyPasskey('a@b.com', { id: 'cred-1' }),
+        service.verifyPasskey('a@b.com', {
+          id: 'cred-1',
+          response: { clientDataJSON: encodeClientData('challenge-abc') },
+        }),
       ).rejects.toThrow(UnauthorizedException);
-      expect(redisMock.del).toHaveBeenCalledWith('webauthn_challenge:a@b.com');
+      expect(redisMock.del).toHaveBeenCalledWith(
+        'webauthn_challenge:challenge-abc',
+      );
     });
   });
 

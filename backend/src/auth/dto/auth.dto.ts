@@ -39,15 +39,17 @@ export class LoginDto {
 }
 
 export class PasskeyOptionsDto {
+  @IsOptional()
   @Matches(EMAIL_RE, EMAIL_MSG)
   @MaxLength(254)
-  email: string;
+  email?: string;
 }
 
 export class PasskeyVerifyDto {
+  @IsOptional()
   @Matches(EMAIL_RE, EMAIL_MSG)
   @MaxLength(254)
-  email: string;
+  email?: string;
 
   @IsObject()
   clientResponse: Record<string, any>;
