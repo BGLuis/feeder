@@ -83,7 +83,7 @@ describe('authInterceptor', () => {
     });
   });
 
-  it('does not redirect on 401 for /auth/login request', () => {
+  it('does not redirect on 401 for /auth/login or /auth/passkey/verify requests', () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
     http.post('http://localhost:3000/auth/login', {}).subscribe({
@@ -91,8 +91,16 @@ describe('authInterceptor', () => {
       error: () => {},
     });
 
-    const req = httpMock.expectOne('http://localhost:3000/auth/login');
-    req.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+    const loginReq = httpMock.expectOne('http://localhost:3000/auth/login');
+    loginReq.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+    http.post('http://localhost:3000/auth/passkey/verify', {}).subscribe({
+      next: () => {},
+      error: () => {},
+    });
+
+    const passkeyReq = httpMock.expectOne('http://localhost:3000/auth/passkey/verify');
+    passkeyReq.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
 
     expect(navigateSpy).not.toHaveBeenCalled();
   });

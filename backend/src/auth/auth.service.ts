@@ -109,6 +109,7 @@ export class AuthService implements OnModuleDestroy {
       allowCredentials:
         user?.credentials?.map((cred) => ({
           id: cred.credentialID,
+          ...(cred.transports ? { transports: cred.transports } : {}),
         })) || [],
       userVerification: 'required',
     });
@@ -154,10 +155,11 @@ export class AuthService implements OnModuleDestroy {
         id: credential.credentialID,
         publicKey: new Uint8Array(credential.credentialPublicKey),
         counter: credential.counter,
+        ...(credential.transports ? { transports: credential.transports } : {}),
       },
-    });
+    }).catch(() => null);
 
-    if (verification.verified && verification.authenticationInfo) {
+    if (verification?.verified && verification.authenticationInfo) {
       credential.counter = verification.authenticationInfo.newCounter;
       await this.credentialRepository.save(credential);
       return { access_token: this.jwtService.sign(this.buildPayload(user)) };
@@ -182,6 +184,7 @@ export class AuthService implements OnModuleDestroy {
       attestationType: 'none',
       excludeCredentials: user.credentials?.map((cred) => ({
         id: cred.credentialID,
+        ...(cred.transports ? { transports: cred.transports } : {}),
       })),
       authenticatorSelection: {
         residentKey: 'preferred',
@@ -227,6 +230,7 @@ export class AuthService implements OnModuleDestroy {
     newCred.credentialID = credential.id;
     newCred.credentialPublicKey = Buffer.from(credential.publicKey);
     newCred.counter = credential.counter;
+    newCred.transports = credential.transports ?? null;
     await this.credentialRepository.save(newCred);
 
     return { verified: true };

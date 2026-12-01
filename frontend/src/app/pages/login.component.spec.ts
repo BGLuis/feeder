@@ -82,4 +82,12 @@ describe('LoginComponent', () => {
     expect(authServiceMock.loginWithPasskeyArgs).toEqual([]);
     expect(component.errorMessage()).toBe('Please provide an email to use Passkey.');
   });
+
+  it('should navigate to returnUrl on successful passkey login', async () => {
+    component.email.set('test@test.com');
+    await component.onLoginWithPasskey();
+
+    expect(authServiceMock.loginWithPasskeyArgs).toEqual(['test@test.com']);
+    expect(navigateSpy).toHaveBeenCalledWith('/');
+  });
 });

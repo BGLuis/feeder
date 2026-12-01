@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
+  verifyAuthenticationResponse,
   verifyRegistrationResponse,
 } from '@simplewebauthn/server';
 import { AuthService } from './auth.service';
@@ -250,6 +251,7 @@ describe('AuthService', () => {
             id: 'new-cred',
             publicKey: new Uint8Array([1, 2]),
             counter: 0,
+            transports: ['internal', 'hybrid'],
           },
         },
       });
@@ -262,7 +264,11 @@ describe('AuthService', () => {
         'webauthn_registration_challenge:user-1',
       );
       expect(credentialRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ user, credentialID: 'new-cred' }),
+        expect.objectContaining({
+          user,
+          credentialID: 'new-cred',
+          transports: ['internal', 'hybrid'],
+        }),
       );
       expect(result).toEqual({ verified: true });
       expect(jwtService.sign).not.toHaveBeenCalled();
@@ -368,6 +374,30 @@ describe('AuthService', () => {
       await expect(service.verifyPasskey('a@b.com', {})).rejects.toThrow(
         BadRequestException,
       );
+    });
+
+    it('turns thrown verification errors into UnauthorizedException instead of 500', async () => {
+      userRepository.findOne.mockResolvedValueOnce({
+        id: '1',
+        email: 'a@b.com',
+        credentials: [
+          {
+            credentialID: 'cred-1',
+            credentialPublicKey: Buffer.from([1, 2]),
+            counter: 0,
+            transports: ['internal'],
+          },
+        ],
+      });
+      redisMock.get.mockResolvedValueOnce('challenge-abc');
+      (verifyAuthenticationResponse as jest.Mock).mockRejectedValueOnce(
+        new Error('malformed assertion'),
+      );
+
+      await expect(
+        service.verifyPasskey('a@b.com', { id: 'cred-1' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(redisMock.del).toHaveBeenCalledWith('webauthn_challenge:a@b.com');
     });
   });
 

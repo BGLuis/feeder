@@ -126,13 +126,17 @@ export class LoginComponent {
   errorMessage = signal('');
   loading = signal(false);
 
+  private navigateAfterLogin() {
+    const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
+    this.router.navigateByUrl(returnUrl);
+  }
+
   async onLogin() {
     this.errorMessage.set('');
     this.loading.set(true);
     try {
       await this.authService.login(this.email(), this.password());
-      const returnUrl = this.route.snapshot.queryParams['returnUrl'] || '/';
-      this.router.navigateByUrl(returnUrl);
+      this.navigateAfterLogin();
     } catch (err) {
       this.errorMessage.set('Invalid credentials. Please try again.');
     } finally {
@@ -150,7 +154,7 @@ export class LoginComponent {
     this.loading.set(true);
     try {
       await this.authService.loginWithPasskey(this.email());
-      this.router.navigate(['/']);
+      this.navigateAfterLogin();
     } catch (err) {
       this.errorMessage.set('Passkey authentication failed.');
     } finally {
