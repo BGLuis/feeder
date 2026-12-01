@@ -21,6 +21,12 @@ export interface UserPayload {
   name?: string;
 }
 
+export interface PasskeyCredential {
+  id: string;
+  credentialID: string;
+  transports: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private http = inject(HttpClient);
@@ -126,6 +132,16 @@ export class AuthService {
       this.http.post<{ verified: boolean }>(`${this.apiUrl}/passkey/register/verify`, {
         clientResponse: attResp
       })
+    );
+  }
+
+  listPasskeys() {
+    return firstValueFrom(this.http.get<PasskeyCredential[]>(`${this.apiUrl}/passkeys`));
+  }
+
+  deletePasskey(id: string) {
+    return firstValueFrom(
+      this.http.delete<{ deleted: boolean }>(`${this.apiUrl}/passkeys/${id}`)
     );
   }
 }

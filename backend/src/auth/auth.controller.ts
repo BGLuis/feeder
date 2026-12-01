@@ -1,5 +1,9 @@
 import {
   Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
   Post,
   Body,
   UseGuards,
@@ -71,6 +75,19 @@ export class AuthController {
       req.user.id,
       body.clientResponse,
     );
+  }
+
+  @Get('passkeys')
+  async listPasskeys(@Request() req: { user: { id: string } }) {
+    return this.authService.listPasskeys(req.user.id);
+  }
+
+  @Delete('passkeys/:id')
+  async deletePasskey(
+    @Request() req: { user: { id: string } },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.authService.deletePasskey(req.user.id, id);
   }
 
   @UseGuards(JwtAuthGuard)

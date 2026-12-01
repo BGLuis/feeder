@@ -23,6 +23,10 @@ describe('AuthController passkey routes', () => {
       .fn()
       .mockResolvedValue({ challenge: 'c' }),
     verifyPasskeyRegistration: jest.fn().mockResolvedValue({ verified: true }),
+    listPasskeys: jest
+      .fn()
+      .mockResolvedValue([{ id: 'p-1', credentialID: 'c-1', transports: [] }]),
+    deletePasskey: jest.fn().mockResolvedValue({ deleted: true }),
   };
 
   beforeAll(async () => {
@@ -146,5 +150,40 @@ describe('AuthController passkey routes', () => {
     expect(authService.verifyPasskey).toHaveBeenCalledWith(undefined, {
       id: 'x',
     });
+  });
+
+  it('requires authentication to list or delete passkeys', async () => {
+    const server = app.getHttpServer();
+
+    await request(server).get('/auth/passkeys').expect(401);
+    await request(server)
+      .delete('/auth/passkeys/11111111-1111-4111-8111-111111111111')
+      .expect(401);
+
+    expect(authService.listPasskeys).not.toHaveBeenCalled();
+    expect(authService.deletePasskey).not.toHaveBeenCalled();
+  });
+
+  it('lists and deletes passkeys scoped to the token user and validates UUID id', async () => {
+    const server = app.getHttpServer();
+    const auth = { Authorization: `Bearer ${token}` };
+    const passkeyId = '11111111-1111-4111-8111-111111111111';
+
+    await request(server).get('/auth/passkeys').set(auth).expect(200);
+    await request(server)
+      .delete('/auth/passkeys/not-a-uuid')
+      .set(auth)
+      .expect(400);
+    await request(server)
+      .delete(`/auth/passkeys/${passkeyId}`)
+      .set(auth)
+      .expect(200);
+
+    expect(authService.listPasskeys).toHaveBeenCalledWith('session-user');
+    expect(authService.deletePasskey).toHaveBeenCalledTimes(1);
+    expect(authService.deletePasskey).toHaveBeenCalledWith(
+      'session-user',
+      passkeyId,
+    );
   });
 });

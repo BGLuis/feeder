@@ -69,6 +69,27 @@ describe('AuthService', () => {
     await expect(promise).rejects.toMatchObject({ status: 503 });
   });
 
+  it('lists registered passkeys for the current user', async () => {
+    const mockPasskeys = [
+      { id: 'pk-1', credentialID: 'cred-12345678', transports: ['internal'] },
+    ];
+    const promise = service.listPasskeys();
+    const req = httpTesting.expectOne('/api/auth/passkeys');
+    expect(req.request.method).toBe('GET');
+    req.flush(mockPasskeys);
+
+    await expect(promise).resolves.toEqual(mockPasskeys);
+  });
+
+  it('deletes a passkey by id', async () => {
+    const promise = service.deletePasskey('pk-1');
+    const req = httpTesting.expectOne('/api/auth/passkeys/pk-1');
+    expect(req.request.method).toBe('DELETE');
+    req.flush({ deleted: true });
+
+    await expect(promise).resolves.toEqual({ deleted: true });
+  });
+
   it('should propagate error on failed login', async () => {
     const promise = service.login('test@test.com', 'wrong');
     const req = httpTesting.expectOne('/api/auth/login');

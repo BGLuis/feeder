@@ -3,6 +3,7 @@ import {
   OnModuleDestroy,
   UnauthorizedException,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -314,6 +315,31 @@ export class AuthService implements OnModuleDestroy {
     await this.credentialRepository.save(newCred);
 
     return { verified: true };
+  }
+
+  async listPasskeys(userId: string) {
+    const credentials = await this.credentialRepository.find({
+      where: { user: { id: userId } as any },
+      select: { id: true, credentialID: true, transports: true },
+      order: { id: 'ASC' },
+    });
+
+    return credentials.map((cred) => ({
+      id: cred.id,
+      credentialID: cred.credentialID,
+      transports: Array.isArray(cred.transports) ? cred.transports : [],
+    }));
+  }
+
+  async deletePasskey(userId: string, credentialRowId: string) {
+    const result = await this.credentialRepository.delete({
+      id: credentialRowId,
+      user: { id: userId } as any,
+    });
+    if (!result.affected) {
+      throw new NotFoundException('Passkey not found');
+    }
+    return { deleted: true };
   }
 
   async updateProfile(userId: string, name?: string, email?: string) {

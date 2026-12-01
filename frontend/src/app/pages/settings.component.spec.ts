@@ -9,6 +9,15 @@ import { ThemeService } from '../core/theme.service';
 
 describe('SettingsComponent', () => {
   let mockStorage: Record<string, string> = {};
+  let authServiceMock: {
+    currentUser: () => { email: string; name: string; role: string };
+    isAdmin: () => boolean;
+    updateProfile: () => Promise<{ access_token: string }>;
+    logout: () => void;
+    listPasskeys: ReturnType<typeof vi.fn>;
+    registerPasskey: ReturnType<typeof vi.fn>;
+    deletePasskey: ReturnType<typeof vi.fn>;
+  };
 
   beforeAll(() => {
     Object.defineProperty(globalThis, 'localStorage', {
@@ -31,6 +40,16 @@ describe('SettingsComponent', () => {
 
   beforeEach(async () => {
     mockStorage = {};
+    authServiceMock = {
+      currentUser: () => ({ email: 'test@example.com', name: 'Test User', role: 'admin' }),
+      isAdmin: () => true,
+      updateProfile: () => Promise.resolve({ access_token: 'new-token' }),
+      logout: () => {},
+      listPasskeys: vi.fn().mockResolvedValue([]),
+      registerPasskey: vi.fn().mockResolvedValue({ verified: true }),
+      deletePasskey: vi.fn().mockResolvedValue({ deleted: true }),
+    };
+
     await TestBed.configureTestingModule({
       imports: [SettingsComponent],
       providers: [
@@ -40,12 +59,7 @@ describe('SettingsComponent', () => {
         provideTranslateService({ lang: 'en' }),
         {
           provide: AuthService,
-          useValue: {
-            currentUser: () => ({ email: 'test@example.com', name: 'Test User', role: 'admin' }),
-            isAdmin: () => true,
-            updateProfile: () => Promise.resolve({ access_token: 'new-token' }),
-            logout: () => {},
-          },
+          useValue: authServiceMock,
         },
         {
           provide: ThemeService,
@@ -77,5 +91,46 @@ describe('SettingsComponent', () => {
 
     expect(fixture.nativeElement.querySelector('app-code-editor')).toBeNull();
     expect(fixture.nativeElement.textContent).not.toContain('Advanced Configuration (JSON)');
+  });
+
+  it('shows Not configured when no passkeys exist and displays registered passkeys', async () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Not configured');
+    expect(fixture.nativeElement.textContent).toContain('Setup Passkey');
+
+    authServiceMock.listPasskeys.mockResolvedValueOnce([
+      { id: 'pk-1', credentialID: 'abcdef12345678', transports: ['internal', 'hybrid'] },
+    ]);
+    await fixture.componentInstance.loadPasskeys();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Configured');
+    expect(fixture.nativeElement.textContent).toContain('1 passkey registered');
+    expect(fixture.nativeElement.textContent).toContain('Add Passkey');
+    expect(fixture.nativeElement.textContent).toContain('12345678');
+    expect(fixture.nativeElement.textContent).toContain('internal, hybrid');
+  });
+
+  it('removes a passkey and updates the rendered status', async () => {
+    authServiceMock.listPasskeys.mockResolvedValueOnce([
+      { id: 'pk-1', credentialID: 'abcdef12345678', transports: ['internal'] },
+    ]);
+
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    await fixture.componentInstance.removePasskey('pk-1');
+    fixture.detectChanges();
+
+    expect(authServiceMock.deletePasskey).toHaveBeenCalledWith('pk-1');
+    expect(fixture.componentInstance.passkeys()).toEqual([]);
+    expect(fixture.nativeElement.textContent).toContain('Not configured');
+    expect(fixture.nativeElement.textContent).toContain('Passkey removed successfully.');
   });
 });

@@ -1,7 +1,7 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { AuthService } from '../core/auth.service';
+import { AuthService, PasskeyCredential } from '../core/auth.service';
 import { WebhooksConfigComponent } from './webhooks-config.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ThemeService } from '../core/theme.service';
@@ -19,6 +19,7 @@ import {
   LucideServer,
   LucideKeyRound,
   LucideArrowRight,
+  LucideTrash2,
 } from '@lucide/angular';
 
 @Component({
@@ -42,6 +43,7 @@ import {
     LucideServer,
     LucideKeyRound,
     LucideArrowRight,
+    LucideTrash2,
   ],
   template: `
     <div class="max-w-[800px] mx-auto">
@@ -143,15 +145,86 @@ import {
                     <svg lucideKeyRound class="w-5 h-5"></svg>
                   </div>
                   <div>
-                    <p class="text-sm font-medium text-text-primary">Hardware Passkeys</p>
-                    <p class="text-xs text-text-tertiary mt-0.5">FIDO2 / WebAuthn standard</p>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <p class="text-sm font-medium text-text-primary">Hardware Passkeys</p>
+                      @if (!passkeysLoading() && !passkeysError()) {
+                        <app-badge
+                          [label]="passkeys().length > 0 ? 'Configured' : 'Not configured'"
+                          [tone]="passkeys().length > 0 ? 'accent' : 'neutral'"
+                          [dot]="true"
+                        ></app-badge>
+                      }
+                    </div>
+                    <p class="text-xs text-text-tertiary mt-0.5">
+                      @if (passkeysLoading()) {
+                        Checking registered passkeys...
+                      } @else if (passkeysError()) {
+                        Unable to load passkey status
+                      } @else if (passkeys().length === 0) {
+                        No passkeys registered yet • FIDO2 / WebAuthn
+                      } @else if (passkeys().length === 1) {
+                        1 passkey registered • FIDO2 / WebAuthn
+                      } @else {
+                        {{ passkeys().length }} passkeys registered • FIDO2 / WebAuthn
+                      }
+                    </p>
                   </div>
                 </div>
 
                 <app-button (click)="setupPasskey()" variant="secondary" size="md">
-                  Setup Passkey
+                  {{ passkeys().length > 0 ? 'Add Passkey' : 'Setup Passkey' }}
                 </app-button>
               </div>
+
+              @if (passkeys().length > 0) {
+                <div class="flex flex-col gap-2.5">
+                  @for (passkey of passkeys(); track passkey.id; let i = $index) {
+                    <div
+                      class="flex items-center justify-between gap-4 px-4 py-3 rounded-xl border border-border-default bg-bg-surface"
+                    >
+                      <div class="flex items-center gap-3 min-w-0">
+                        <svg lucideKeyRound class="w-4 h-4 text-icon-secondary shrink-0"></svg>
+                        <div class="min-w-0">
+                          <p class="text-sm font-medium text-text-primary truncate">
+                            Passkey {{ i + 1 }}
+                            <span class="font-mono text-xs text-text-tertiary ml-1.5"
+                              >••••{{ passkey.credentialID.slice(-8) }}</span
+                            >
+                          </p>
+                          <p class="text-xs text-text-tertiary mt-0.5">
+                            {{
+                              passkey.transports.length > 0
+                                ? passkey.transports.join(', ')
+                                : 'FIDO2 / WebAuthn'
+                            }}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        (click)="removePasskey(passkey.id)"
+                        [disabled]="removingPasskeyId() === passkey.id"
+                        class="p-2 rounded-full text-icon-tertiary hover:text-icon-danger hover:bg-bg-danger-subtle transition-colors disabled:opacity-50"
+                        title="Remove passkey"
+                        aria-label="Remove passkey"
+                      >
+                        <svg lucideTrash2 class="w-4 h-4"></svg>
+                      </button>
+                    </div>
+                  }
+                </div>
+              }
+
+              @if (passkeySuccessMessage()) {
+                <app-alert tone="success" [description]="passkeySuccessMessage()"></app-alert>
+              }
+              @if (passkeyErrorMessage() || passkeysError()) {
+                <app-alert
+                  tone="danger"
+                  [description]="passkeyErrorMessage() || passkeysError()"
+                ></app-alert>
+              }
             </div>
           </section>
 
@@ -227,7 +300,7 @@ import {
       </div>
   `,
 })
-export class SettingsComponent {
+export class SettingsComponent implements OnInit {
   authService = inject(AuthService);
   translateService = inject(TranslateService);
   themeService = inject(ThemeService);
@@ -236,6 +309,17 @@ export class SettingsComponent {
   loading = signal(false);
   successMessage = signal('');
   errorMessage = signal('');
+
+  passkeys = signal<PasskeyCredential[]>([]);
+  passkeysLoading = signal(false);
+  passkeysError = signal('');
+  passkeySuccessMessage = signal('');
+  passkeyErrorMessage = signal('');
+  removingPasskeyId = signal<string | null>(null);
+
+  ngOnInit() {
+    void this.loadPasskeys();
+  }
 
   languageOptions = [
     { label: 'English', value: 'en' },
@@ -276,19 +360,52 @@ export class SettingsComponent {
     }
   }
 
+  async loadPasskeys() {
+    if (!this.authService.listPasskeys) return;
+    this.passkeysLoading.set(true);
+    this.passkeysError.set('');
+    try {
+      const items = await this.authService.listPasskeys();
+      this.passkeys.set(items);
+    } catch {
+      this.passkeysError.set('Failed to load registered passkeys.');
+    } finally {
+      this.passkeysLoading.set(false);
+    }
+  }
+
   async setupPasskey() {
-    this.errorMessage.set('');
-    this.successMessage.set('');
+    this.passkeyErrorMessage.set('');
+    this.passkeySuccessMessage.set('');
 
     try {
       await this.authService.registerPasskey();
-      this.successMessage.set('Passkey registered successfully!');
+      await this.loadPasskeys();
+      this.passkeySuccessMessage.set('Passkey registered successfully!');
     } catch (err: any) {
-      this.errorMessage.set(
+      this.passkeyErrorMessage.set(
         err.error?.message ||
           err.message ||
           'Failed to setup passkey. Ensure your browser/device supports WebAuthn.',
       );
+    }
+  }
+
+  async removePasskey(id: string) {
+    this.passkeyErrorMessage.set('');
+    this.passkeySuccessMessage.set('');
+    this.removingPasskeyId.set(id);
+
+    try {
+      await this.authService.deletePasskey(id);
+      this.passkeys.update((items) => items.filter((item) => item.id !== id));
+      this.passkeySuccessMessage.set('Passkey removed successfully.');
+    } catch (err: any) {
+      this.passkeyErrorMessage.set(
+        err.error?.message || err.message || 'Failed to remove passkey.',
+      );
+    } finally {
+      this.removingPasskeyId.set(null);
     }
   }
 }

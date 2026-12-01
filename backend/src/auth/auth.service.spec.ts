@@ -2,7 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  UnauthorizedException,
+  BadRequestException,
+  NotFoundException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import {
   generateAuthenticationOptions,
@@ -34,12 +38,22 @@ jest.mock('@simplewebauthn/server', () => ({
 describe('AuthService', () => {
   let service: AuthService;
   let userRepository: { findOne: jest.Mock; save: jest.Mock };
-  let credentialRepository: { findOne: jest.Mock; save: jest.Mock };
+  let credentialRepository: {
+    find: jest.Mock;
+    findOne: jest.Mock;
+    save: jest.Mock;
+    delete: jest.Mock;
+  };
   let jwtService: { sign: jest.Mock };
 
   beforeEach(async () => {
     userRepository = { findOne: jest.fn(), save: jest.fn() };
-    credentialRepository = { findOne: jest.fn(), save: jest.fn() };
+    credentialRepository = {
+      find: jest.fn(),
+      findOne: jest.fn(),
+      save: jest.fn(),
+      delete: jest.fn(),
+    };
     jwtService = { sign: jest.fn().mockReturnValue('token') };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -519,6 +533,61 @@ describe('AuthService', () => {
       ).rejects.toThrow(UnauthorizedException);
       expect(redisMock.del).toHaveBeenCalledWith(
         'webauthn_challenge:challenge-abc',
+      );
+    });
+  });
+
+  describe('listPasskeys', () => {
+    it('returns sanitized passkey metadata for the user without public keys', async () => {
+      credentialRepository.find.mockResolvedValueOnce([
+        {
+          id: 'row-1',
+          credentialID: 'cred-abc',
+          transports: ['internal', 'hybrid'],
+        },
+        {
+          id: 'row-2',
+          credentialID: 'cred-xyz',
+          transports: null,
+        },
+      ]);
+
+      const result = await service.listPasskeys('user-1');
+
+      expect(credentialRepository.find).toHaveBeenCalledWith({
+        where: { user: { id: 'user-1' } },
+        select: { id: true, credentialID: true, transports: true },
+        order: { id: 'ASC' },
+      });
+      expect(result).toEqual([
+        {
+          id: 'row-1',
+          credentialID: 'cred-abc',
+          transports: ['internal', 'hybrid'],
+        },
+        { id: 'row-2', credentialID: 'cred-xyz', transports: [] },
+      ]);
+    });
+  });
+
+  describe('deletePasskey', () => {
+    it('deletes a passkey scoped to the authenticated user', async () => {
+      credentialRepository.delete.mockResolvedValueOnce({ affected: 1 });
+
+      const result = await service.deletePasskey('user-1', 'row-1');
+
+      expect(credentialRepository.delete).toHaveBeenCalledWith({
+        id: 'row-1',
+        user: { id: 'user-1' },
+      });
+      expect(result).toEqual({ deleted: true });
+    });
+
+    it('throws NotFoundException when passkey does not exist or belongs to another user', async () => {
+      credentialRepository.delete.mockResolvedValueOnce({ affected: 0 });
+
+      await expect(service.deletePasskey('user-1', 'other-row')).rejects.toThrow(
+        NotFoundException,
       );
     });
   });
