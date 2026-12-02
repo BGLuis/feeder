@@ -3,6 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
+import { DataSource } from 'typeorm';
+import { AlertsService } from '../alerts/alerts.service';
 import { encryptSecret } from '../common/crypto/secret-box';
 import { Article } from '../feeds/entities/article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
@@ -42,6 +44,10 @@ describe('ScraperProcessor', () => {
   let subRepo: any;
   let webhookRepo: any;
   let webhooksQueue: any;
+  let intelligenceQueue: any;
+  let alertsService: any;
+  let customFeedQb: any;
+  let dataSource: any;
   let webhookQb: any;
 
   const rssSource: Source = {
@@ -69,7 +75,9 @@ describe('ScraperProcessor', () => {
       findOne: jest.fn().mockResolvedValue(null),
       save: jest
         .fn()
-        .mockImplementation((a) => Promise.resolve({ id: 'a-1', ...a })),
+        .mockImplementation((a) =>
+          Promise.resolve({ ...a, id: a.id ?? 'a-1' }),
+        ),
       find: jest.fn().mockResolvedValue([]),
     };
     sourceRepo = {
@@ -91,6 +99,27 @@ describe('ScraperProcessor', () => {
       createQueryBuilder: jest.fn().mockReturnValue(webhookQb),
     };
     webhooksQueue = { add: jest.fn() };
+    intelligenceQueue = { add: jest.fn() };
+    alertsService = {
+      evaluateForArticle: jest.fn().mockResolvedValue([]),
+      createNotification: jest.fn().mockResolvedValue(undefined),
+    };
+    customFeedQb = {
+      leftJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    const customFeedRepo = {
+      createQueryBuilder: jest.fn().mockReturnValue(customFeedQb),
+    };
+    dataSource = {
+      entityMetadatas: [
+        { name: 'CustomFeed', tableName: 'custom_feed', target: 'CustomFeed' },
+      ],
+      getRepository: jest.fn((target: string) =>
+        target === 'CustomFeed' ? customFeedRepo : null,
+      ),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -103,6 +132,9 @@ describe('ScraperProcessor', () => {
         },
         { provide: getRepositoryToken(Webhook), useValue: webhookRepo },
         { provide: getQueueToken('webhooks'), useValue: webhooksQueue },
+        { provide: getQueueToken('intelligence'), useValue: intelligenceQueue },
+        { provide: AlertsService, useValue: alertsService },
+        { provide: DataSource, useValue: dataSource },
         { provide: ConfigService, useValue: { get: () => undefined } },
       ],
     }).compile();
@@ -815,6 +847,420 @@ describe('ScraperProcessor', () => {
           storageState: expect.anything(),
         }),
       );
+    });
+  });
+
+  describe('SourceType.API mode', () => {
+    it('fetches JSON via safeFetch with decrypted headers, POST body, and dot-path/urlTemplate mapping', async () => {
+      const apiSource = {
+        ...rssSource,
+        id: 'api-1',
+        name: 'HN API',
+        url: 'https://api.example/query',
+        type: 'API' as any,
+        apiConfig: {
+          method: 'POST',
+          headers: encryptSecret(
+            JSON.stringify({ Authorization: 'Bearer top-secret-token' }),
+          ),
+          body: { query: 'rust' },
+          itemsPath: 'data.items',
+          idPath: 'objectID',
+          titlePath: 'headline',
+          urlTemplate: 'https://api.example/stories/{{id}}',
+          contentPath: 'meta.summary',
+          imagePath: 'meta.cover',
+          datePath: 'createdAt',
+        },
+      } as unknown as Source;
+
+      sourceRepo.findOne.mockResolvedValueOnce(apiSource);
+      assertUrlAllowedMock.mockResolvedValue(
+        new URL('https://api.example/query'),
+      );
+      safeFetchMock.mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        arrayBuffer: async () =>
+          Buffer.from(
+            JSON.stringify({
+              data: {
+                items: [
+                  {
+                    objectID: '42',
+                    headline: 'Rust Async Patterns',
+                    meta: {
+                      summary: '<p>Deep dive</p>',
+                      cover: '/img/rust.png',
+                    },
+                    createdAt: '2026-01-10T12:00:00Z',
+                  },
+                ],
+              },
+            }),
+          ),
+      });
+
+      const res = await processor.process(
+        job({ sourceId: 'api-1', url: 'https://api.example/query' }),
+      );
+
+      expect(res).toEqual({ newArticles: 1 });
+      const [fetchUrl, fetchInit] = safeFetchMock.mock.calls[0];
+      expect(fetchUrl).toBe('https://api.example/query');
+      expect(fetchInit.method).toBe('POST');
+      expect(fetchInit.headers.Authorization).toBe('Bearer top-secret-token');
+      expect(fetchInit.body).toBe(JSON.stringify({ query: 'rust' }));
+
+      const saved = articleRepo.save.mock.calls[0][0] as Article;
+      expect(saved.title).toBe('Rust Async Patterns');
+      expect(saved.url).toBe('https://api.example/stories/42');
+      expect(saved.content).toBe('Deep dive');
+      expect(saved.imageUrl).toBe('https://api.example/img/rust.png');
+    });
+  });
+
+  describe('@attr CSS selectors and url/imageUrl aliases', () => {
+    it('extracts url, imageUrl, and @attr attributes in runItemSelectors', async () => {
+      const scrapeSource = {
+        ...rssSource,
+        id: 'scr-1',
+        type: SourceType.SCRAPE,
+        selectors: {
+          item: 'article.card',
+          title: 'h2',
+          url: 'h2 a@href',
+          content: 'p.excerpt',
+          imageUrl: 'img@data-src',
+          date: 'time@datetime',
+        },
+      };
+
+      sourceRepo.findOne.mockResolvedValueOnce(scrapeSource);
+      assertUrlAllowedMock.mockResolvedValue(new URL('https://blog.example'));
+
+      const card = {
+        $: jest.fn(async (sel: string) => {
+          if (sel === 'h2') return { innerText: async () => 'Card Title' };
+          if (sel === 'h2 a')
+            return {
+              getAttribute: async (a: string) =>
+                a === 'href' ? '/posts/1' : null,
+            };
+          if (sel === 'p.excerpt')
+            return { innerText: async () => 'Card summary' };
+          if (sel === 'img')
+            return {
+              getAttribute: async (a: string) =>
+                a === 'data-src' ? '/img/1.jpg' : null,
+            };
+          if (sel === 'time')
+            return {
+              getAttribute: async (a: string) =>
+                a === 'datetime' ? '2026-01-15T10:00:00Z' : null,
+            };
+          return null;
+        }),
+      };
+
+      const page = {
+        goto: jest
+          .fn()
+          .mockResolvedValue({ ok: () => true, status: () => 200 }),
+        waitForSelector: jest.fn().mockResolvedValue(undefined),
+        $$: jest.fn().mockResolvedValue([card]),
+      };
+      const context = {
+        newPage: jest.fn().mockResolvedValue(page),
+        setDefaultTimeout: jest.fn(),
+        close: jest.fn().mockResolvedValue(undefined),
+      };
+      launchMock.mockResolvedValue({
+        isConnected: () => true,
+        newContext: jest.fn().mockResolvedValue(context),
+        close: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const res = await processor.process(
+        job({ sourceId: 'scr-1', url: 'https://blog.example' }),
+      );
+
+      expect(res).toEqual({ newArticles: 1 });
+      const saved = articleRepo.save.mock.calls[0][0] as Article;
+      expect(saved.title).toBe('Card Title');
+      expect(saved.url).toBe('https://blog.example/posts/1');
+      expect(saved.imageUrl).toBe('https://blog.example/img/1.jpg');
+      expect(saved.publishedAt.toISOString()).toBe('2026-01-15T10:00:00.000Z');
+    });
+
+    it('extracts @attr and url/imageUrl aliases in runSingleItem', async () => {
+      const singleSource = {
+        ...rssSource,
+        id: 'scr-single',
+        type: SourceType.SCRAPE,
+        selectors: {
+          title: 'h1',
+          url: 'link[rel="canonical"]@href',
+          imageUrl: 'meta[property="og:image"]@content',
+        },
+      };
+
+      sourceRepo.findOne.mockResolvedValueOnce(singleSource);
+      assertUrlAllowedMock.mockResolvedValue(new URL('https://news.example'));
+
+      const page = {
+        goto: jest
+          .fn()
+          .mockResolvedValue({ ok: () => true, status: () => 200 }),
+        title: jest.fn().mockResolvedValue('Fallback Title'),
+        $: jest.fn(async (sel: string) => {
+          if (sel === 'h1') return { innerText: async () => 'Single Heading' };
+          if (sel === 'link[rel="canonical"]')
+            return {
+              getAttribute: async () => 'https://news.example/canonical',
+            };
+          if (sel === 'meta[property="og:image"]')
+            return {
+              getAttribute: async () => 'https://news.example/hero.png',
+            };
+          return null;
+        }),
+      };
+      const context = {
+        newPage: jest.fn().mockResolvedValue(page),
+        setDefaultTimeout: jest.fn(),
+        close: jest.fn().mockResolvedValue(undefined),
+      };
+      launchMock.mockResolvedValue({
+        isConnected: () => true,
+        newContext: jest.fn().mockResolvedValue(context),
+        close: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const res = await processor.process(
+        job({ sourceId: 'scr-single', url: 'https://news.example' }),
+      );
+
+      expect(res).toEqual({ newArticles: 1 });
+      const saved = articleRepo.save.mock.calls[0][0] as Article;
+      expect(saved.title).toBe('Single Heading');
+      expect(saved.url).toBe('https://news.example/canonical');
+      expect(saved.imageUrl).toBe('https://news.example/hero.png');
+    });
+  });
+
+  describe('DIGEST vs NOTICE delivery modes', () => {
+    it('DIGEST groups up to 300 new items into ONE digest Article and dedupes against prior digests', async () => {
+      const digestSource = {
+        ...rssSource,
+        id: 'dig-1',
+        name: 'Tech Digest',
+        deliveryMode: 'DIGEST',
+      } as unknown as Source;
+      sourceRepo.findOne.mockResolvedValueOnce(digestSource);
+
+      const items = Array.from({ length: 120 }, (_, i) => ({
+        title: `Post ${i}`,
+        link: `https://feed.example/post-${i}`,
+      }));
+      parseStringMock.mockResolvedValueOnce({ items });
+
+      // Existing individual articles: empty; previous digest already saw post-0 and post-1
+      articleRepo.find.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        {
+          kind: 'DIGEST',
+          batchItems: [
+            { title: 'Post 0', url: 'https://feed.example/post-0' },
+            { title: 'Post 1', url: 'https://feed.example/post-1' },
+          ],
+        },
+      ]);
+
+      const res = await processor.process(
+        job({ sourceId: 'dig-1', url: rssSource.url }),
+      );
+
+      expect(res).toEqual({ newArticles: 1 });
+      expect(articleRepo.save).toHaveBeenCalledTimes(1);
+      const saved = articleRepo.save.mock.calls[0][0];
+      expect(saved.kind).toBe('DIGEST');
+      expect(saved.title).toBe('Tech Digest · 118 new items');
+      expect(saved.batchItems).toHaveLength(118);
+      expect(intelligenceQueue.add).not.toHaveBeenCalled();
+    });
+
+    it('NOTICE hashes raw content without parsing/storing/grouping items and fires 1 Notification', async () => {
+      const noticeSource = {
+        ...rssSource,
+        id: 'not-1',
+        name: 'Changelog',
+        deliveryMode: 'NOTICE',
+        lastSnapshotHash: null,
+      } as unknown as Source;
+      sourceRepo.findOne.mockResolvedValueOnce(noticeSource);
+      subRepo.find.mockResolvedValueOnce([
+        { id: 'sub-1', user: { id: 'u1' }, tags: ['ops'] },
+      ]);
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss>v1 content</rss>'),
+      );
+
+      const res1 = await processor.process(
+        job({ sourceId: 'not-1', url: rssSource.url }),
+      );
+
+      expect(parseStringMock).not.toHaveBeenCalled();
+      expect(res1).toEqual({ newArticles: 1 });
+      expect(articleRepo.save).toHaveBeenCalledTimes(1);
+      const savedNotice = articleRepo.save.mock.calls[0][0];
+      expect(savedNotice.kind).toBe('NOTICE');
+      expect(savedNotice.title).toBe('New updates detected on Changelog');
+      expect(savedNotice.url).toBe(rssSource.url);
+      expect(savedNotice.content).toBe(
+        'Page content changed since last check. Individual items were not scraped or grouped.',
+      );
+      expect(savedNotice.batchItems).toBeUndefined();
+      expect(sourceRepo.update).toHaveBeenCalledWith(
+        'not-1',
+        expect.objectContaining({
+          lastSnapshotHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        }),
+      );
+      expect(alertsService.createNotification).toHaveBeenCalledTimes(1);
+      expect(alertsService.createNotification).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({ kind: 'NOTICE' }),
+      );
+      expect(intelligenceQueue.add).not.toHaveBeenCalled();
+
+      // Second run with same content -> unchanged hash, 0 saves
+      articleRepo.save.mockClear();
+      alertsService.createNotification.mockClear();
+      sourceRepo.findOne.mockResolvedValueOnce(noticeSource);
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss>v1 content</rss>'),
+      );
+
+      const res2 = await processor.process(
+        job({ sourceId: 'not-1', url: rssSource.url }),
+      );
+      expect(res2).toEqual({ newArticles: 0 });
+      expect(articleRepo.save).not.toHaveBeenCalled();
+      expect(alertsService.createNotification).not.toHaveBeenCalled();
+    });
+
+    it('NOTICE on SCRAPE source hashes selector text without parsing individual items', async () => {
+      const scrapeNotice = {
+        ...rssSource,
+        id: 'scr-not-1',
+        name: 'Portal',
+        type: SourceType.SCRAPE,
+        deliveryMode: 'NOTICE',
+        lastSnapshotHash: null,
+        selectors: { item: '.row', title: 'h2', link: 'a@href' },
+      } as unknown as Source;
+
+      sourceRepo.findOne.mockResolvedValueOnce(scrapeNotice);
+      assertUrlAllowedMock.mockResolvedValue(new URL('https://portal.example'));
+
+      const page = {
+        goto: jest
+          .fn()
+          .mockResolvedValue({ ok: () => true, status: () => 200 }),
+        $$: jest
+          .fn()
+          .mockResolvedValue([
+            { innerText: async () => 'Notice item 1' },
+            { innerText: async () => 'Notice item 2' },
+          ]),
+      };
+      const context = {
+        newPage: jest.fn().mockResolvedValue(page),
+        setDefaultTimeout: jest.fn(),
+        close: jest.fn().mockResolvedValue(undefined),
+      };
+      launchMock.mockResolvedValue({
+        isConnected: () => true,
+        newContext: jest.fn().mockResolvedValue(context),
+        close: jest.fn().mockResolvedValue(undefined),
+      });
+
+      const res = await processor.process(
+        job({ sourceId: 'scr-not-1', url: 'https://portal.example' }),
+      );
+
+      expect(res).toEqual({ newArticles: 1 });
+      expect(articleRepo.save).toHaveBeenCalledTimes(1);
+      expect(articleRepo.save.mock.calls[0][0].kind).toBe('NOTICE');
+    });
+  });
+
+  describe('post-save intelligence queue, alert rules & custom feed notifications', () => {
+    it('queues intelligence process-article, evaluates AlertRules, and respects CustomFeed notifyMode', async () => {
+      parseStringMock.mockResolvedValueOnce({
+        items: [{ title: 'Release v2', link: 'https://feed.example/v2' }],
+      });
+      subRepo.find.mockResolvedValue([
+        { id: 'sub-1', user: { id: 'u1' }, tags: ['dev'], isPaused: false },
+        { id: 'sub-2', user: { id: 'u2' }, tags: ['dev'], isPaused: true },
+      ]);
+      customFeedQb.getMany.mockResolvedValue([
+        {
+          id: 'cf-1',
+          user: { id: 'u1' },
+          subscriptionIds: ['sub-1'],
+          tags: [],
+          matchMode: 'ANY',
+          notifyEnabled: true,
+          notifyMode: 'INSTANT',
+        },
+      ]);
+
+      await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+
+      expect(intelligenceQueue.add).toHaveBeenCalledWith('process-article', {
+        articleId: 'a-1',
+        sourceId: 'src-1',
+      });
+      expect(alertsService.evaluateForArticle).toHaveBeenCalledTimes(1);
+      expect(alertsService.evaluateForArticle).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({ id: 'a-1', title: 'Release v2' }),
+        expect.objectContaining({
+          sourceId: 'src-1',
+          customFeedIds: ['cf-1'],
+        }),
+      );
+      expect(alertsService.createNotification).toHaveBeenCalledTimes(1);
+      expect(alertsService.createNotification).toHaveBeenCalledWith(
+        'u1',
+        expect.objectContaining({ kind: 'FEED', title: 'Release v2' }),
+      );
+    });
+
+    it('suppresses FEED notifications when matching CustomFeed uses ALERTS_ONLY', async () => {
+      parseStringMock.mockResolvedValueOnce({
+        items: [{ title: 'Quiet Item', link: 'https://feed.example/q' }],
+      });
+      subRepo.find.mockResolvedValue([
+        { id: 'sub-1', user: { id: 'u1' }, tags: ['dev'], isPaused: false },
+      ]);
+      customFeedQb.getMany.mockResolvedValue([
+        {
+          id: 'cf-1',
+          user: { id: 'u1' },
+          subscriptionIds: ['sub-1'],
+          tags: [],
+          matchMode: 'ANY',
+          notifyEnabled: true,
+          notifyMode: 'ALERTS_ONLY',
+        },
+      ]);
+
+      await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+
+      expect(alertsService.evaluateForArticle).toHaveBeenCalledTimes(1);
+      expect(alertsService.createNotification).not.toHaveBeenCalled();
     });
   });
 });
