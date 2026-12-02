@@ -12,6 +12,27 @@ import { Article } from './article.entity';
 export enum SourceType {
   RSS = 'RSS',
   SCRAPE = 'SCRAPE',
+  API = 'API',
+}
+
+export enum DeliveryMode {
+  INDIVIDUAL = 'INDIVIDUAL',
+  DIGEST = 'DIGEST',
+  NOTICE = 'NOTICE',
+}
+
+export interface SourceApiConfig {
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string> | string;
+  body?: any;
+  itemsPath?: string;
+  idPath?: string;
+  titlePath?: string;
+  urlPath?: string;
+  urlTemplate?: string;
+  contentPath?: string;
+  imagePath?: string;
+  datePath?: string;
 }
 
 @Entity()
@@ -28,11 +49,24 @@ export class Source {
   @Column({ type: 'enum', enum: SourceType, default: SourceType.RSS })
   type: SourceType;
 
+  @Column({
+    type: 'enum',
+    enum: DeliveryMode,
+    default: DeliveryMode.INDIVIDUAL,
+  })
+  deliveryMode: DeliveryMode;
+
   @Column({ default: false })
   isPrivate: boolean;
 
   @Column('json', { nullable: true })
   selectors: any;
+
+  @Column('json', { nullable: true })
+  apiConfig: SourceApiConfig | null;
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  lastSnapshotHash: string | null;
 
   @Column({ nullable: true })
   userScheduleHint: string;

@@ -23,14 +23,16 @@ export class FeedsScheduler {
     this.logger.log('Running Master Scheduler for Feeds...');
     const now = new Date();
 
-    // Fetch sources that have at least one subscription and need fetching,
-    // prioritizing most overdue sources (nulls first, then oldest nextFetchAt)
+    // Fetch sources that have at least one active (non-paused) subscription
+    // and need fetching, prioritizing most overdue sources (nulls first, then
+    // oldest nextFetchAt).
     const sourcesToFetch = await this.sourceRepository
       .createQueryBuilder('source')
       .innerJoin('source.subscriptions', 'subscription')
       .where('(source.nextFetchAt <= :now OR source.nextFetchAt IS NULL)', {
         now,
       })
+      .andWhere('subscription.isPaused = :isPaused', { isPaused: false })
       .distinct(true)
       // MySQL sorts NULL first in ASC order. A CASE expression is not an
       // option here: with a join plus take(), TypeORM parses each orderBy key

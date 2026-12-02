@@ -1,20 +1,43 @@
 import {
-  Injectable,
+  BadRequestException,
   ConflictException,
+  Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
-import { Source, SourceType } from './entities/source.entity';
-import { Subscription } from './entities/subscription.entity';
-import { encryptSecret } from '../common/crypto/secret-box';
 import {
+  DeliveryMode,
+  Source,
+  SourceApiConfig,
+  SourceType,
+} from './entities/source.entity';
+import { Subscription } from './entities/subscription.entity';
+import { Article } from './entities/article.entity';
+import {
+  ArticleFeedback,
+  UserArticleState,
+} from './entities/user-article-state.entity';
+import { CustomFeed, CustomFeedMatchMode } from './entities/custom-feed.entity';
+import { Notification } from './entities/notification.entity';
+import { encryptSecret, isEncrypted } from '../common/crypto/secret-box';
+import { SsrfBlockedError } from '../common/net/ssrf-guard';
+import {
+  ApiConfigDto,
+  CreateCustomFeedDto,
   ListArticlesQueryDto,
+  ListNotificationsQueryDto,
   SubscribeDto,
+  TestSourceDto,
+  UpdateCustomFeedDto,
   UpdateSubscriptionDto,
 } from './dto/feeds.dto';
+import { runTestSource, TestSourceResult } from './source-preview.helper';
 
 @Injectable()
 export class FeedsService {
@@ -22,13 +45,29 @@ export class FeedsService {
     @InjectRepository(Source) private sourceRepository: Repository<Source>,
     @InjectRepository(Subscription)
     private subscriptionRepository: Repository<Subscription>,
+    @InjectRepository(Article)
+    private articleRepository: Repository<Article>,
+    @InjectRepository(UserArticleState)
+    private userArticleStateRepository: Repository<UserArticleState>,
+    @InjectRepository(CustomFeed)
+    private customFeedRepository: Repository<CustomFeed>,
+    @InjectRepository(Notification)
+    private notificationRepository: Repository<Notification>,
     @InjectQueue('scraper') private scraperQueue: Queue,
+    @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   async subscribe(userId: string, data: SubscribeDto) {
+    const resolvedName = data.name?.trim() || this.deriveSourceName(data.url);
+    const resolvedType = this.resolveSourceType(data);
+    const preparedApiConfig = this.prepareApiConfig(data.apiConfig);
+    const hasSecretHeaders = Boolean(preparedApiConfig?.headers);
+    const isPrivate = Boolean(data.isPrivate || hasSecretHeaders);
+
     let source: Source | null = null;
 
-    if (!data.isPrivate) {
+    if (!isPrivate) {
       source = await this.sourceRepository.findOne({
         where: { url: data.url, isPrivate: false },
       });
@@ -37,10 +76,12 @@ export class FeedsService {
     if (!source) {
       source = new Source();
       source.url = data.url;
-      source.name = data.name;
-      source.isPrivate = data.isPrivate ?? false;
-      source.type = data.selectors ? SourceType.SCRAPE : SourceType.RSS;
+      source.name = resolvedName;
+      source.isPrivate = isPrivate;
+      source.type = resolvedType;
+      source.deliveryMode = data.deliveryMode ?? DeliveryMode.INDIVIDUAL;
       source.selectors = data.selectors ?? null;
+      source.apiConfig = preparedApiConfig;
       await this.sourceRepository.save(source);
     }
 
@@ -61,7 +102,8 @@ export class FeedsService {
     subscription.source = source;
     subscription.tags =
       data.tags && data.tags.length > 0 ? data.tags : ['default'];
-    subscription.customName = data.name;
+    subscription.customName = resolvedName;
+    subscription.isPaused = false;
     if (encryptedState) subscription.authStorageState = encryptedState;
 
     let saved: Subscription;
@@ -91,9 +133,118 @@ export class FeedsService {
     });
   }
 
+  async getStats(userId: string) {
+    const subscriptions = await this.subscriptionRepository.find({
+      where: { user: { id: userId } as any },
+      relations: { source: true },
+    });
+
+    const sourcesCount = subscriptions.filter((s) => !s.isPaused).length;
+    const savedCount = await this.userArticleStateRepository
+      .createQueryBuilder('uas')
+      .innerJoin('uas.user', 'user')
+      .where('user.id = :userId', { userId })
+      .andWhere('uas.isSaved = :isSaved', { isSaved: true })
+      .getCount();
+
+    const sourceIds = [
+      ...new Set(subscriptions.map((s) => s.source?.id).filter(Boolean)),
+    ];
+
+    if (sourceIds.length === 0) {
+      return {
+        unreadCount: 0,
+        savedCount,
+        sourcesCount,
+        tagsCount: 0,
+        perTagCounts: [],
+      };
+    }
+
+    const perSourceRows = await this.articleRepository
+      .createQueryBuilder('article')
+      .select('source.id', 'sourceId')
+      .addSelect('COUNT(article.id)', 'totalCount')
+      .addSelect(
+        'SUM(CASE WHEN uas.isRead IS NULL OR uas.isRead = false THEN 1 ELSE 0 END)',
+        'unreadCount',
+      )
+      .innerJoin('article.source', 'source')
+      .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
+      .where('source.id IN (:...sourceIds)', { sourceIds })
+      .groupBy('source.id')
+      .getRawMany<{
+        sourceId: string;
+        totalCount: string;
+        unreadCount: string;
+      }>();
+
+    const countsBySource = new Map<string, { total: number; unread: number }>();
+    let unreadCount = 0;
+    for (const row of perSourceRows) {
+      const total = Number(row.totalCount ?? 0);
+      const unread = Number(row.unreadCount ?? 0);
+      countsBySource.set(row.sourceId, { total, unread });
+      unreadCount += unread;
+    }
+
+    const tagSourceMap = new Map<string, Set<string>>();
+    for (const sub of subscriptions) {
+      const srcId = sub.source?.id;
+      if (!srcId) continue;
+      for (const rawTag of sub.tags ?? []) {
+        const tag = rawTag.trim();
+        if (!tag) continue;
+        if (!tagSourceMap.has(tag)) tagSourceMap.set(tag, new Set());
+        tagSourceMap.get(tag)!.add(srcId);
+      }
+    }
+
+    const perTagCounts = [...tagSourceMap.entries()]
+      .map(([tag, tagSourceIds]) => {
+        let count = 0;
+        let tagUnread = 0;
+        for (const srcId of tagSourceIds) {
+          const stats = countsBySource.get(srcId);
+          if (stats) {
+            count += stats.total;
+            tagUnread += stats.unread;
+          }
+        }
+        return { tag, count, unreadCount: tagUnread };
+      })
+      .sort((a, b) => a.tag.localeCompare(b.tag));
+
+    return {
+      unreadCount,
+      savedCount,
+      sourcesCount,
+      tagsCount: perTagCounts.length,
+      perTagCounts,
+    };
+  }
+
+  async setArticleRead(userId: string, articleId: string, isRead: boolean) {
+    return this.upsertArticleState(userId, articleId, { isRead });
+  }
+
+  async setArticleSaved(userId: string, articleId: string, isSaved: boolean) {
+    return this.upsertArticleState(userId, articleId, { isSaved });
+  }
+
+  async setArticleFeedback(
+    userId: string,
+    articleId: string,
+    feedback: ArticleFeedback | null,
+  ) {
+    return this.upsertArticleState(userId, articleId, { feedback });
+  }
+
   async getArticles(userId: string, query: ListArticlesQueryDto = {}) {
+    const view = query.view ?? 'all';
     const tag = query.tag?.trim();
     const search = query.search?.trim();
+    const clustered = Boolean(query.clustered);
     const page = Math.max(1, query.page ?? 1);
     const limit = Math.min(100, Math.max(1, query.limit ?? 50));
 
@@ -107,7 +258,26 @@ export class FeedsService {
       subQuery.andWhere('FIND_IN_SET(:tag, subscription.tags) > 0', { tag });
     }
 
-    const subscriptions = await subQuery.getMany();
+    let subscriptions = await subQuery.getMany();
+
+    if (query.customFeedId) {
+      const customFeed = await this.customFeedRepository.findOne({
+        where: { id: query.customFeedId, user: { id: userId } as any },
+      });
+      if (!customFeed) {
+        throw new NotFoundException('Custom feed not found');
+      }
+      subscriptions = this.filterSubscriptionsByCustomFeed(
+        subscriptions,
+        customFeed,
+      );
+    }
+
+    if (query.sourceId) {
+      subscriptions = subscriptions.filter(
+        (s) => s.source?.id === query.sourceId,
+      );
+    }
 
     if (!subscriptions.length) {
       return { data: [], total: 0, page, limit, totalPages: 0 };
@@ -115,9 +285,12 @@ export class FeedsService {
 
     const sourceIds = [...new Set(subscriptions.map((s) => s.source.id))];
 
-    const articleQuery = this.sourceRepository.manager
-      .createQueryBuilder('article', 'article')
+    const articleQuery = this.articleRepository
+      .createQueryBuilder('article')
       .leftJoinAndSelect('article.source', 'source')
+      .leftJoinAndSelect('article.userStates', 'uas', 'uas.user = :userId', {
+        userId,
+      })
       .where('source.id IN (:...sourceIds)', { sourceIds });
 
     if (search) {
@@ -127,13 +300,120 @@ export class FeedsService {
       );
     }
 
-    const [data, total] = await articleQuery
-      .orderBy('article.publishedAt', 'DESC')
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getManyAndCount();
+    if (view === 'unread') {
+      articleQuery.andWhere('(uas.id IS NULL OR uas.isRead = :isRead)', {
+        isRead: false,
+      });
+    } else if (view === 'saved') {
+      articleQuery.andWhere('uas.isSaved = :isSaved', { isSaved: true });
+    } else if (view === 'for_you') {
+      articleQuery.andWhere(
+        '(uas.feedback IS NULL OR uas.feedback != :clickbait)',
+        { clickbait: ArticleFeedback.CLICKBAIT },
+      );
+    }
 
-    return { data, total, page, limit, totalPages: Math.ceil(total / limit) };
+    if (!clustered && view !== 'for_you') {
+      const [rows, total] = await articleQuery
+        .orderBy('article.publishedAt', 'DESC')
+        .skip((page - 1) * limit)
+        .take(limit)
+        .getManyAndCount();
+
+      const clusterCounts = await this.loadClusterCounts(
+        rows.map((r) => r.clusterId).filter((c): c is string => Boolean(c)),
+      );
+
+      const data = rows.map((article) =>
+        this.serializeArticle(
+          article,
+          article.clusterId ? clusterCounts.get(article.clusterId) : undefined,
+        ),
+      );
+      return {
+        data,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
+      };
+    }
+
+    const candidates = await articleQuery
+      .orderBy('article.publishedAt', 'DESC')
+      .take(500)
+      .getMany();
+
+    let working: Array<{
+      article: Article;
+      clusterCount?: number;
+      relevanceScore?: number;
+    }>;
+
+    if (clustered) {
+      const grouped = new Map<
+        string,
+        { article: Article; clusterCount: number }
+      >();
+      const unclustered: Array<{ article: Article }> = [];
+      for (const article of candidates) {
+        if (!article.clusterId) {
+          unclustered.push({ article });
+          continue;
+        }
+        const existing = grouped.get(article.clusterId);
+        if (existing) {
+          existing.clusterCount += 1;
+        } else {
+          grouped.set(article.clusterId, { article, clusterCount: 1 });
+        }
+      }
+      working = [...unclustered, ...grouped.values()].sort((a, b) => {
+        const ta = a.article.publishedAt?.getTime() ?? 0;
+        const tb = b.article.publishedAt?.getTime() ?? 0;
+        return tb - ta;
+      });
+    } else {
+      working = candidates.map((article) => ({ article }));
+    }
+
+    if (view === 'for_you') {
+      working = await this.rankForYou(userId, working);
+    }
+
+    const total = working.length;
+    const paged = working.slice((page - 1) * limit, page * limit);
+    const data = paged.map((entry) =>
+      this.serializeArticle(
+        entry.article,
+        entry.clusterCount,
+        entry.relevanceScore,
+      ),
+    );
+
+    return {
+      data,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  async testSource(dto: TestSourceDto): Promise<TestSourceResult> {
+    const allowedHosts =
+      this.configService?.get<string>('SSRF_ALLOWED_HOSTS', '') ??
+      process.env.SSRF_ALLOWED_HOSTS ??
+      '';
+    const resolvedType = this.resolveSourceType(dto);
+    try {
+      return await runTestSource(dto, resolvedType, allowedHosts);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
   }
 
   async updateSubscription(
@@ -149,15 +429,32 @@ export class FeedsService {
 
     if (data.customName !== undefined) sub.customName = data.customName;
     if (data.tags !== undefined) sub.tags = data.tags;
+    if (data.isPaused !== undefined) sub.isPaused = data.isPaused;
 
-    if (data.url !== undefined || data.selectors !== undefined) {
+    const sourceChanged =
+      data.url !== undefined ||
+      data.selectors !== undefined ||
+      data.type !== undefined ||
+      data.deliveryMode !== undefined ||
+      data.apiConfig !== undefined;
+
+    if (sourceChanged) {
       const nextUrl = data.url ?? sub.source.url;
       const nextSelectors =
-        data.selectors === undefined
-          ? sub.source.selectors
-          : data.selectors === null
-            ? null
-            : data.selectors;
+        data.selectors === undefined ? sub.source.selectors : data.selectors;
+      const nextApiConfig =
+        data.apiConfig === undefined
+          ? sub.source.apiConfig
+          : this.prepareApiConfig(data.apiConfig);
+      const nextDeliveryMode =
+        data.deliveryMode ?? sub.source.deliveryMode ?? DeliveryMode.INDIVIDUAL;
+      const nextType =
+        data.type ??
+        (nextApiConfig
+          ? SourceType.API
+          : nextSelectors
+            ? SourceType.SCRAPE
+            : SourceType.RSS);
 
       // A Source row can be shared by many users' subscriptions. Only edit it
       // in place when it is private AND this subscription is its sole owner;
@@ -171,7 +468,9 @@ export class FeedsService {
       if (soleOwner) {
         sub.source.url = nextUrl;
         sub.source.selectors = nextSelectors;
-        sub.source.type = nextSelectors ? SourceType.SCRAPE : SourceType.RSS;
+        sub.source.apiConfig = nextApiConfig;
+        sub.source.deliveryMode = nextDeliveryMode;
+        sub.source.type = nextType;
         await this.sourceRepository.save(sub.source);
       } else {
         const clone = new Source();
@@ -179,7 +478,9 @@ export class FeedsService {
         clone.name = sub.source.name;
         clone.isPrivate = true;
         clone.selectors = nextSelectors;
-        clone.type = nextSelectors ? SourceType.SCRAPE : SourceType.RSS;
+        clone.apiConfig = nextApiConfig;
+        clone.deliveryMode = nextDeliveryMode;
+        clone.type = nextType;
         await this.sourceRepository.save(clone);
         sub.source = clone;
       }
@@ -219,6 +520,391 @@ export class FeedsService {
     }
 
     return { success: true };
+  }
+
+  // ----------------------------------------------------------- Custom Feeds --
+
+  async getCustomFeeds(userId: string) {
+    return this.customFeedRepository.find({
+      where: { user: { id: userId } as any },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  async createCustomFeed(userId: string, dto: CreateCustomFeedDto) {
+    const feed = new CustomFeed();
+    feed.user = { id: userId } as any;
+    feed.name = dto.name.trim();
+    feed.icon = dto.icon ?? null;
+    feed.color = dto.color ?? null;
+    feed.subscriptionIds = dto.subscriptionIds ?? null;
+    feed.tags = dto.tags ?? null;
+    if (dto.matchMode) feed.matchMode = dto.matchMode;
+    if (dto.deliveryOverride) feed.deliveryOverride = dto.deliveryOverride;
+    if (dto.notifyEnabled !== undefined) feed.notifyEnabled = dto.notifyEnabled;
+    if (dto.notifyMode) feed.notifyMode = dto.notifyMode;
+    if (dto.defaultDensity) feed.defaultDensity = dto.defaultDensity;
+    return this.customFeedRepository.save(feed);
+  }
+
+  async updateCustomFeed(userId: string, id: string, dto: UpdateCustomFeedDto) {
+    const feed = await this.customFeedRepository.findOne({
+      where: { id, user: { id: userId } as any },
+    });
+    if (!feed) throw new NotFoundException('Custom feed not found');
+
+    if (dto.name !== undefined) feed.name = dto.name.trim();
+    if (dto.icon !== undefined) feed.icon = dto.icon;
+    if (dto.color !== undefined) feed.color = dto.color;
+    if (dto.subscriptionIds !== undefined) {
+      feed.subscriptionIds = dto.subscriptionIds;
+    }
+    if (dto.tags !== undefined) feed.tags = dto.tags;
+    if (dto.matchMode !== undefined) feed.matchMode = dto.matchMode;
+    if (dto.deliveryOverride !== undefined) {
+      feed.deliveryOverride = dto.deliveryOverride;
+    }
+    if (dto.notifyEnabled !== undefined) {
+      feed.notifyEnabled = dto.notifyEnabled;
+    }
+    if (dto.notifyMode !== undefined) feed.notifyMode = dto.notifyMode;
+    if (dto.defaultDensity !== undefined) {
+      feed.defaultDensity = dto.defaultDensity;
+    }
+
+    return this.customFeedRepository.save(feed);
+  }
+
+  async deleteCustomFeed(userId: string, id: string) {
+    const feed = await this.customFeedRepository.findOne({
+      where: { id, user: { id: userId } as any },
+    });
+    if (!feed) throw new NotFoundException('Custom feed not found');
+    await this.customFeedRepository.delete(feed.id);
+    return { success: true };
+  }
+
+  async getCustomFeedArticles(
+    userId: string,
+    id: string,
+    query: ListArticlesQueryDto = {},
+  ) {
+    return this.getArticles(userId, { ...query, customFeedId: id });
+  }
+
+  // ---------------------------------------------------------- Notifications --
+
+  async getNotifications(
+    userId: string,
+    query: ListNotificationsQueryDto = {},
+  ) {
+    const limit = Math.min(100, Math.max(1, query.limit ?? 50));
+    const where: Record<string, any> = { user: { id: userId } };
+    if (query.unreadOnly) {
+      where.isRead = false;
+    }
+
+    const [data, total] = await this.notificationRepository.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      take: limit,
+    });
+    const unreadCount = await this.notificationRepository.count({
+      where: { user: { id: userId } as any, isRead: false },
+    });
+
+    return { data, unreadCount, total };
+  }
+
+  async markNotificationRead(userId: string, id: string) {
+    const notification = await this.notificationRepository.findOne({
+      where: { id, user: { id: userId } as any },
+    });
+    if (!notification) throw new NotFoundException('Notification not found');
+
+    if (!notification.isRead) {
+      notification.isRead = true;
+      await this.notificationRepository.save(notification);
+    }
+    return { success: true, id };
+  }
+
+  async markAllNotificationsRead(userId: string) {
+    const result = await this.notificationRepository.update(
+      { user: { id: userId } as any, isRead: false },
+      { isRead: true },
+    );
+    return { success: true, affected: result.affected ?? 0 };
+  }
+
+  // ---------------------------------------------------------------- Helpers --
+
+  private async upsertArticleState(
+    userId: string,
+    articleId: string,
+    patch: Partial<Pick<UserArticleState, 'isRead' | 'isSaved' | 'feedback'>>,
+  ) {
+    const article = await this.articleRepository.findOne({
+      where: { id: articleId },
+    });
+    if (!article) throw new NotFoundException('Article not found');
+
+    let state = await this.userArticleStateRepository.findOne({
+      where: { user: { id: userId } as any, article: { id: articleId } as any },
+    });
+    if (!state) {
+      state = new UserArticleState();
+      state.user = { id: userId } as any;
+      state.article = { id: articleId } as any;
+      state.isRead = false;
+      state.isSaved = false;
+      state.feedback = null;
+    }
+
+    if (patch.isRead !== undefined) state.isRead = patch.isRead;
+    if (patch.isSaved !== undefined) state.isSaved = patch.isSaved;
+    if (patch.feedback !== undefined) state.feedback = patch.feedback;
+
+    const saved = await this.userArticleStateRepository.save(state);
+    return {
+      articleId,
+      isRead: saved.isRead,
+      isSaved: saved.isSaved,
+      feedback: saved.feedback ?? null,
+      updatedAt: saved.updatedAt,
+    };
+  }
+
+  private filterSubscriptionsByCustomFeed(
+    subscriptions: Subscription[],
+    customFeed: CustomFeed,
+  ): Subscription[] {
+    const subIdsSet = new Set(customFeed.subscriptionIds ?? []);
+    const tagsSet = new Set(
+      (customFeed.tags ?? [])
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean),
+    );
+
+    if (subIdsSet.size === 0 && tagsSet.size === 0) {
+      return [];
+    }
+
+    return subscriptions.filter((sub) => {
+      const subTagsLower = new Set(
+        (sub.tags ?? []).map((t) => t.trim().toLowerCase()),
+      );
+      if (customFeed.matchMode === CustomFeedMatchMode.ALL) {
+        const subMatch = subIdsSet.size === 0 || subIdsSet.has(sub.id);
+        const tagsMatch =
+          tagsSet.size === 0 ||
+          [...tagsSet].every((tag) => subTagsLower.has(tag));
+        return subMatch && tagsMatch;
+      }
+      const subMatch = subIdsSet.size > 0 && subIdsSet.has(sub.id);
+      const tagsMatch =
+        tagsSet.size > 0 && [...tagsSet].some((tag) => subTagsLower.has(tag));
+      return subMatch || tagsMatch;
+    });
+  }
+
+  private async loadClusterCounts(
+    clusterIds: string[],
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    const uniqueIds = [...new Set(clusterIds)];
+    if (uniqueIds.length === 0) return counts;
+
+    const rows = await this.articleRepository
+      .createQueryBuilder('article')
+      .select('article.clusterId', 'clusterId')
+      .addSelect('COUNT(article.id)', 'cnt')
+      .where('article.clusterId IN (:...uniqueIds)', { uniqueIds })
+      .groupBy('article.clusterId')
+      .getRawMany<{ clusterId: string; cnt: string }>();
+
+    for (const row of rows) {
+      counts.set(row.clusterId, Number(row.cnt ?? 1));
+    }
+    return counts;
+  }
+
+  private async rankForYou(
+    userId: string,
+    entries: Array<{ article: Article; clusterCount?: number }>,
+  ): Promise<
+    Array<{
+      article: Article;
+      clusterCount?: number;
+      relevanceScore: number;
+    }>
+  > {
+    try {
+      // Optional cross-module lookup so FeedsService works standalone before
+      // IntelligenceModule is merged and delegates to it when present.
+      const intelModulePath = '../intelligence/intelligence.service';
+      const mod = await import(intelModulePath);
+      const intelClass = mod?.IntelligenceService;
+      const intelService = intelClass
+        ? this.moduleRef?.get(intelClass, { strict: false })
+        : null;
+      if (
+        intelService &&
+        typeof intelService.scoreArticlesForUser === 'function'
+      ) {
+        const scored = await intelService.scoreArticlesForUser(
+          userId,
+          entries.map((e) => e.article),
+        );
+        const byId = new Map<
+          string,
+          { relevanceScore: number; isClickbait: boolean }
+        >();
+        if (Array.isArray(scored)) {
+          for (const item of scored) {
+            const id = item?.id ?? item?.articleId ?? item?.article?.id;
+            if (id) {
+              byId.set(id, {
+                relevanceScore: Number(item.relevanceScore ?? 0.5),
+                isClickbait: Boolean(item.isClickbait),
+              });
+            }
+          }
+        }
+        return entries
+          .map((e) => {
+            const s = byId.get(e.article.id);
+            return {
+              ...e,
+              relevanceScore: s?.relevanceScore ?? 0.5,
+              isClickbait: s?.isClickbait ?? false,
+            };
+          })
+          .filter((e) => !e.isClickbait)
+          .sort((a, b) => {
+            if (b.relevanceScore !== a.relevanceScore) {
+              return b.relevanceScore - a.relevanceScore;
+            }
+            return (
+              (b.article.publishedAt?.getTime() ?? 0) -
+              (a.article.publishedAt?.getTime() ?? 0)
+            );
+          })
+          .map(({ article, clusterCount, relevanceScore }) => ({
+            article,
+            clusterCount,
+            relevanceScore,
+          }));
+      }
+    } catch {
+      // IntelligenceModule not present yet; fall back to local feedback heuristic.
+    }
+
+    const pastFeedback = await this.userArticleStateRepository.find({
+      where: { user: { id: userId } as any },
+      relations: { article: { source: true } },
+    });
+    const sourceBoost = new Map<string, number>();
+    for (const st of pastFeedback) {
+      const srcId = st.article?.source?.id;
+      if (!srcId || !st.feedback) continue;
+      const delta = st.feedback === ArticleFeedback.RELEVANT ? 0.15 : -0.25;
+      sourceBoost.set(srcId, (sourceBoost.get(srcId) ?? 0) + delta);
+    }
+
+    return entries
+      .map((entry) => {
+        const title = entry.article.title ?? '';
+        const hasClickbaitPunct = /[!?]{2,}/.test(title);
+        const base =
+          0.5 +
+          (sourceBoost.get(entry.article.source?.id ?? '') ?? 0) -
+          (hasClickbaitPunct ? 0.3 : 0);
+        const relevanceScore = Math.max(0, Math.min(1, base));
+        return { ...entry, relevanceScore };
+      })
+      .sort((a, b) => {
+        if (b.relevanceScore !== a.relevanceScore) {
+          return b.relevanceScore - a.relevanceScore;
+        }
+        return (
+          (b.article.publishedAt?.getTime() ?? 0) -
+          (a.article.publishedAt?.getTime() ?? 0)
+        );
+      });
+  }
+
+  private serializeArticle(
+    article: Article,
+    clusterCount?: number,
+    relevanceScore?: number,
+  ) {
+    const state = article.userStates?.[0];
+    return {
+      id: article.id,
+      source: article.source,
+      kind: article.kind,
+      title: article.title,
+      url: article.url,
+      content: article.content,
+      imageUrl: article.imageUrl,
+      batchItems: article.batchItems ?? null,
+      extractiveSummary: article.extractiveSummary ?? null,
+      autoTags: article.autoTags ?? null,
+      entities: article.entities ?? null,
+      simhash: article.simhash ?? null,
+      clusterId: article.clusterId ?? null,
+      publishedAt: article.publishedAt,
+      isRead: state?.isRead ?? false,
+      isSaved: state?.isSaved ?? false,
+      feedback: state?.feedback ?? null,
+      ...(clusterCount !== undefined ? { clusterCount } : {}),
+      ...(relevanceScore !== undefined ? { relevanceScore } : {}),
+    };
+  }
+
+  private deriveSourceName(rawUrl: string): string {
+    try {
+      const hostname = new URL(rawUrl).hostname.replace(/^www\./i, '');
+      return hostname || 'Untitled Feed';
+    } catch {
+      return 'Untitled Feed';
+    }
+  }
+
+  private resolveSourceType(dto: {
+    type?: SourceType;
+    apiConfig?: unknown;
+    selectors?: unknown;
+  }): SourceType {
+    if (dto.type) return dto.type;
+    if (dto.apiConfig) return SourceType.API;
+    if (dto.selectors) return SourceType.SCRAPE;
+    return SourceType.RSS;
+  }
+
+  private prepareApiConfig(
+    apiConfig: ApiConfigDto | SourceApiConfig | null | undefined,
+  ): SourceApiConfig | null {
+    if (!apiConfig) return null;
+    const copy: SourceApiConfig = { ...apiConfig };
+    if (copy.headers !== undefined && copy.headers !== null) {
+      if (typeof copy.headers === 'object') {
+        if (Object.keys(copy.headers).length > 0) {
+          copy.headers = encryptSecret(JSON.stringify(copy.headers));
+        } else {
+          delete copy.headers;
+        }
+      } else if (typeof copy.headers === 'string') {
+        const trimmed = copy.headers.trim();
+        if (trimmed && !isEncrypted(trimmed)) {
+          copy.headers = encryptSecret(trimmed);
+        } else if (!trimmed) {
+          delete copy.headers;
+        }
+      }
+    }
+    return copy;
   }
 
   /**

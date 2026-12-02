@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import * as path from 'node:path';
 import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -6,6 +8,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import Redis from 'ioredis';
+import { AdminModule } from './admin/admin.module';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
@@ -17,6 +20,16 @@ import { FeedsModule } from './feeds/feeds.module';
 import { LoggingModule } from './logging/logging.module';
 import { ScraperModule } from './scraper/scraper.module';
 import { WebhooksModule } from './webhooks/webhooks.module';
+
+function loadOptionalModule(relativePath: string, exportName: string): any[] {
+  const resolvedBase = path.resolve(__dirname, relativePath);
+  if (!existsSync(`${resolvedBase}.ts`) && !existsSync(`${resolvedBase}.js`)) {
+    return [];
+  }
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const mod = require(resolvedBase);
+  return mod?.[exportName] ? [mod[exportName]] : [];
+}
 
 @Module({
   imports: [
@@ -92,6 +105,13 @@ import { WebhooksModule } from './webhooks/webhooks.module';
     ScraperModule,
     WebhooksModule,
     LoggingModule,
+    AdminModule,
+    ...loadOptionalModule(
+      './intelligence/intelligence.module',
+      'IntelligenceModule',
+    ),
+    ...loadOptionalModule('./watchlist/watchlist.module', 'WatchlistModule'),
+    ...loadOptionalModule('./alerts/alerts.module', 'AlertsModule'),
   ],
   controllers: [AppController],
   providers: [

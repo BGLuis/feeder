@@ -31,4 +31,7 @@ export class Subscription {
 
   @Column('text', { nullable: true })
   authStorageState: string;
+
+  @Column({ default: false })
+  isPaused: boolean;
 }
