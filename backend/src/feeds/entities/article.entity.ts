@@ -10,6 +10,23 @@ import {
 import { Source } from './source.entity';
 import { UserArticleState } from './user-article-state.entity';
 
+export enum ArticleKind {
+  ARTICLE = 'ARTICLE',
+  DIGEST = 'DIGEST',
+  NOTICE = 'NOTICE',
+}
+
+export interface ArticleBatchItem {
+  title: string;
+  url: string;
+  meta?: Record<string, any>;
+}
+
+export interface ArticleEntityMention {
+  text: string;
+  label: 'PER' | 'ORG' | 'LOC';
+}
+
 @Entity()
 // Fast "does this article already exist for this source" lookup (the dedupe
 // query). Kept non-unique so `synchronize: true` still applies on databases
@@ -24,7 +41,14 @@ export class Article {
   @ManyToOne(() => Source, (source) => source.articles, { onDelete: 'CASCADE' })
   source: Relation<Source>;
 
-  @Column()
+  @Column({
+    type: 'enum',
+    enum: ArticleKind,
+    default: ArticleKind.ARTICLE,
+  })
+  kind: ArticleKind;
+
+  @Column({ length: 512 })
   title: string;
 
   @Column({ length: 700 })
@@ -35,6 +59,25 @@ export class Article {
 
   @Column('text', { nullable: true })
   imageUrl: string | null;
+
+  @Column('json', { nullable: true })
+  batchItems: ArticleBatchItem[] | null;
+
+  @Column('json', { nullable: true })
+  extractiveSummary: string[] | null;
+
+  @Column('json', { nullable: true })
+  autoTags: string[] | null;
+
+  @Column('json', { nullable: true })
+  entities: ArticleEntityMention[] | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  simhash: string | null;
+
+  @Index()
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  clusterId: string | null;
 
   @Index()
   @Column({ type: 'datetime', nullable: true })

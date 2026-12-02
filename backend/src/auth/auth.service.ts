@@ -3,6 +3,7 @@ import {
   OnModuleDestroy,
   UnauthorizedException,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -61,6 +62,22 @@ export class AuthService implements OnModuleDestroy {
     return (email ?? '').trim().toLowerCase();
   }
 
+  private extractChallengeFromClientResponse(
+    clientResponse: any,
+  ): string | null {
+    const encoded = clientResponse?.response?.clientDataJSON;
+    if (typeof encoded !== 'string' || !encoded) return null;
+    try {
+      const decoded = Buffer.from(encoded, 'base64url').toString('utf8');
+      const parsed = JSON.parse(decoded);
+      return typeof parsed?.challenge === 'string' && parsed.challenge
+        ? parsed.challenge
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   async register(email: string, password?: string) {
     email = this.normalizeEmail(email);
     const existing = await this.userRepository.findOne({ where: { email } });
@@ -97,47 +114,165 @@ export class AuthService implements OnModuleDestroy {
     };
   }
 
-  async generatePasskeyOptions(
-    email: string,
-    action: 'register' | 'authenticate' = 'authenticate',
-  ) {
-    email = this.normalizeEmail(email);
-    let user = await this.userRepository.findOne({
-      where: { email },
-      relations: { credentials: true },
+  async generatePasskeyOptions(email?: string) {
+    const normalizedEmail = email?.trim() ? this.normalizeEmail(email) : null;
+    const user = normalizedEmail
+      ? await this.userRepository.findOne({
+          where: { email: normalizedEmail },
+          relations: { credentials: true },
+        })
+      : null;
+
+    const options = await generateAuthenticationOptions({
+      rpID: this.rpID,
+      allowCredentials:
+        user?.credentials?.map((cred) => ({
+          id: cred.credentialID,
+          ...(cred.transports ? { transports: cred.transports } : {}),
+        })) || [],
+      userVerification: 'required',
     });
-    let options;
-
-    if (!user || action === 'register') {
-      if (!user) {
-        user = new User();
-        user.email = email;
-        await this.userRepository.save(user);
-      }
-
-      options = await generateRegistrationOptions({
-        rpName: this.rpName,
-        rpID: this.rpID,
-        userName: email,
-        attestationType: 'none',
-        authenticatorSelection: {
-          residentKey: 'preferred',
-          userVerification: 'required',
-        },
-      });
-    } else {
-      options = await generateAuthenticationOptions({
-        rpID: this.rpID,
-        allowCredentials:
-          user.credentials?.map((cred) => ({
-            id: cred.credentialID,
-          })) || [],
-        userVerification: 'required',
-      });
-    }
 
     await this.redisClient.set(
-      `webauthn_challenge:${email}`,
+      `webauthn_challenge:${options.challenge}`,
+      JSON.stringify({ email: normalizedEmail }),
+      'EX',
+      300,
+    );
+    return options;
+  }
+
+  async verifyPasskey(email: string | undefined, clientResponse: any) {
+    const claimedChallenge =
+      this.extractChallengeFromClientResponse(clientResponse);
+    if (!claimedChallenge) {
+      throw new BadRequestException('Challenge expired or not found');
+    }
+
+    const challengeKey = `webauthn_challenge:${claimedChallenge}`;
+    const rawChallengeState = await this.redisClient.get(challengeKey);
+    if (!rawChallengeState) {
+      throw new BadRequestException('Challenge expired or not found');
+    }
+
+    // A challenge is single-use: consume it now, regardless of the outcome,
+    // so a failed attempt cannot be replayed within the TTL.
+    await this.redisClient.del(challengeKey);
+
+    let challengeEmail: string | null = null;
+    try {
+      const parsed = JSON.parse(rawChallengeState);
+      challengeEmail = typeof parsed?.email === 'string' ? parsed.email : null;
+    } catch {
+      throw new BadRequestException('Challenge expired or not found');
+    }
+
+    const requestEmail = email?.trim() ? this.normalizeEmail(email) : null;
+    if (challengeEmail && requestEmail && challengeEmail !== requestEmail) {
+      throw new UnauthorizedException('Verification failed');
+    }
+    const expectedEmail = challengeEmail ?? requestEmail;
+
+    const credentialId = clientResponse?.id;
+    if (typeof credentialId !== 'string' || !credentialId) {
+      throw new UnauthorizedException('Credential not found');
+    }
+
+    let user: User | null = null;
+    let credential: UserCredential | undefined;
+
+    if (expectedEmail) {
+      user = await this.userRepository.findOne({
+        where: { email: expectedEmail },
+        relations: { credentials: true },
+      });
+      if (!user) throw new UnauthorizedException('User not found');
+
+      credential = user.credentials?.find(
+        (c) => c.credentialID === credentialId,
+      );
+    } else {
+      const matched = await this.credentialRepository.findOne({
+        where: { credentialID: credentialId },
+        relations: { user: true },
+      });
+      if (matched?.user) {
+        credential = matched;
+        user = matched.user;
+      }
+    }
+
+    if (!user || !credential) {
+      throw new UnauthorizedException('Credential not found');
+    }
+
+    // Only enforce userHandle when the credential was registered with a stable
+    // webAuthnUserID, keeping legacy random-handle credentials compatible.
+    const encodedUserHandle = clientResponse?.response?.userHandle;
+    if (
+      credential.webAuthnUserID &&
+      typeof encodedUserHandle === 'string' &&
+      encodedUserHandle.length > 0
+    ) {
+      const decodedUserHandle = Buffer.from(
+        encodedUserHandle,
+        'base64url',
+      ).toString('utf8');
+      if (decodedUserHandle !== credential.webAuthnUserID) {
+        throw new UnauthorizedException('Verification failed');
+      }
+    }
+
+    const verification = await verifyAuthenticationResponse({
+      response: clientResponse,
+      expectedChallenge: claimedChallenge,
+      expectedOrigin: this.origin,
+      expectedRPID: this.rpID,
+      requireUserVerification: true,
+      credential: {
+        id: credential.credentialID,
+        publicKey: new Uint8Array(credential.credentialPublicKey),
+        counter: credential.counter,
+        ...(credential.transports ? { transports: credential.transports } : {}),
+      },
+    }).catch(() => null);
+
+    if (verification?.verified && verification.authenticationInfo) {
+      credential.counter = verification.authenticationInfo.newCounter;
+      await this.credentialRepository.save(credential);
+      return { access_token: this.jwtService.sign(this.buildPayload(user)) };
+    }
+
+    throw new UnauthorizedException('Verification failed');
+  }
+
+  // Registration is only reachable with a session: the target account comes
+  // from the JWT, so nobody can attach a passkey to an account they don't hold.
+  async generatePasskeyRegistrationOptions(userId: string) {
+    const user = await this.userRepository.findOne({
+      where: { id: userId },
+      relations: { credentials: true },
+    });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    const options = await generateRegistrationOptions({
+      rpName: this.rpName,
+      rpID: this.rpID,
+      userID: new Uint8Array(Buffer.from(user.id, 'utf8')),
+      userName: user.email,
+      attestationType: 'none',
+      excludeCredentials: user.credentials?.map((cred) => ({
+        id: cred.credentialID,
+        ...(cred.transports ? { transports: cred.transports } : {}),
+      })),
+      authenticatorSelection: {
+        residentKey: 'required',
+        userVerification: 'required',
+      },
+    });
+
+    await this.redisClient.set(
+      `webauthn_registration_challenge:${user.id}`,
       options.challenge,
       'EX',
       300,
@@ -145,73 +280,65 @@ export class AuthService implements OnModuleDestroy {
     return options;
   }
 
-  async verifyPasskey(email: string, clientResponse: any) {
-    email = this.normalizeEmail(email);
-    const user = await this.userRepository.findOne({
-      where: { email },
-      relations: { credentials: true },
-    });
+  async verifyPasskeyRegistration(userId: string, clientResponse: any) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('User not found');
 
-    const challengeKey = `webauthn_challenge:${email}`;
+    const challengeKey = `webauthn_registration_challenge:${user.id}`;
     const expectedChallenge = await this.redisClient.get(challengeKey);
     if (!expectedChallenge)
       throw new BadRequestException('Challenge expired or not found');
-
-    // A challenge is single-use: consume it now, regardless of the outcome,
-    // so a failed attempt cannot be replayed within the TTL.
     await this.redisClient.del(challengeKey);
 
-    let verification;
-
-    if (clientResponse.response && clientResponse.response.attestationObject) {
-      verification = await verifyRegistrationResponse({
-        response: clientResponse,
-        expectedChallenge,
-        expectedOrigin: this.origin,
-        expectedRPID: this.rpID,
-        requireUserVerification: true,
-      });
-
-      if (verification.verified && verification.registrationInfo) {
-        const { credential } = verification.registrationInfo;
-        const newCred = new UserCredential();
-        newCred.user = user;
-        newCred.credentialID = credential.id;
-        newCred.credentialPublicKey = Buffer.from(credential.publicKey);
-        newCred.counter = credential.counter;
-        await this.credentialRepository.save(newCred);
-      }
-    } else {
-      const credential = user.credentials?.find(
-        (c) => c.credentialID === clientResponse.id,
-      );
-      if (!credential) throw new UnauthorizedException('Credential not found');
-
-      verification = await verifyAuthenticationResponse({
-        response: clientResponse,
-        expectedChallenge,
-        expectedOrigin: this.origin,
-        expectedRPID: this.rpID,
-        requireUserVerification: true,
-        credential: {
-          id: credential.credentialID,
-          publicKey: new Uint8Array(credential.credentialPublicKey),
-          counter: credential.counter,
-        },
-      });
-
-      if (verification.verified && verification.authenticationInfo) {
-        credential.counter = verification.authenticationInfo.newCounter;
-        await this.credentialRepository.save(credential);
-      }
+    // 400, not 401: the frontend interceptor ends the session on any 401, and a
+    // cancelled or invalid authenticator response must not log the user out.
+    const verification = await verifyRegistrationResponse({
+      response: clientResponse,
+      expectedChallenge,
+      expectedOrigin: this.origin,
+      expectedRPID: this.rpID,
+      requireUserVerification: true,
+    }).catch(() => null);
+    if (!verification?.verified || !verification.registrationInfo) {
+      throw new BadRequestException('Passkey verification failed');
     }
 
-    if (verification.verified) {
-      return { access_token: this.jwtService.sign(this.buildPayload(user)) };
-    }
+    const { credential } = verification.registrationInfo;
+    const newCred = new UserCredential();
+    newCred.user = user;
+    newCred.credentialID = credential.id;
+    newCred.credentialPublicKey = Buffer.from(credential.publicKey);
+    newCred.counter = credential.counter;
+    newCred.transports = credential.transports ?? null;
+    newCred.webAuthnUserID = user.id;
+    await this.credentialRepository.save(newCred);
 
-    throw new UnauthorizedException('Verification failed');
+    return { verified: true };
+  }
+
+  async listPasskeys(userId: string) {
+    const credentials = await this.credentialRepository.find({
+      where: { user: { id: userId } as any },
+      select: { id: true, credentialID: true, transports: true },
+      order: { id: 'ASC' },
+    });
+
+    return credentials.map((cred) => ({
+      id: cred.id,
+      credentialID: cred.credentialID,
+      transports: Array.isArray(cred.transports) ? cred.transports : [],
+    }));
+  }
+
+  async deletePasskey(userId: string, credentialRowId: string) {
+    const result = await this.credentialRepository.delete({
+      id: credentialRowId,
+      user: { id: userId } as any,
+    });
+    if (!result.affected) {
+      throw new NotFoundException('Passkey not found');
+    }
+    return { deleted: true };
   }
 
   async updateProfile(userId: string, name?: string, email?: string) {

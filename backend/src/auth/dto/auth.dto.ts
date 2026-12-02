@@ -1,5 +1,4 @@
 import {
-  IsIn,
   IsObject,
   IsOptional,
   IsString,
@@ -40,20 +39,23 @@ export class LoginDto {
 }
 
 export class PasskeyOptionsDto {
+  @IsOptional()
   @Matches(EMAIL_RE, EMAIL_MSG)
   @MaxLength(254)
-  email: string;
-
-  @IsOptional()
-  @IsIn(['register', 'authenticate'])
-  action?: 'register' | 'authenticate';
+  email?: string;
 }
 
 export class PasskeyVerifyDto {
+  @IsOptional()
   @Matches(EMAIL_RE, EMAIL_MSG)
   @MaxLength(254)
-  email: string;
+  email?: string;
 
+  @IsObject()
+  clientResponse: Record<string, any>;
+}
+
+export class PasskeyRegistrationVerifyDto {
   @IsObject()
   clientResponse: Record<string, any>;
 }

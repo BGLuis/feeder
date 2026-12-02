@@ -11,7 +11,12 @@ async function run() {
   const sourceRepo: Repository<Source> = app.get(getRepositoryToken(Source));
   const scraperQueue: Queue = app.get(getQueueToken('scraper'));
 
-  const sources = await sourceRepo.find();
+  const sources = await sourceRepo
+    .createQueryBuilder('source')
+    .innerJoin('source.subscriptions', 'subscription')
+    .where('subscription.isPaused = :isPaused', { isPaused: false })
+    .distinct(true)
+    .getMany();
   for (const source of sources) {
     console.log('Queuing', source.url);
     await scraperQueue.add('fetch', { url: source.url, sourceId: source.id });

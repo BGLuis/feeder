@@ -3,6 +3,7 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  Index,
   type Relation,
 } from 'typeorm';
 import { User } from './user.entity';
@@ -15,6 +16,7 @@ export class UserCredential {
   @ManyToOne(() => User, (user) => user.credentials, { onDelete: 'CASCADE' })
   user: Relation<User>;
 
+  @Index('UQ_user_credential_credentialID', { unique: true })
   @Column()
   credentialID: string;
 
@@ -26,4 +28,7 @@ export class UserCredential {
 
   @Column('json', { nullable: true })
   transports: any;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  webAuthnUserID?: string | null;
 }

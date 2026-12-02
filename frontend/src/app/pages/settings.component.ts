@@ -1,345 +1,534 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { MainLayoutComponent } from '../ui/templates/main-layout.component';
-import { AuthService } from '../core/auth.service';
-import { CodeEditorComponent, CodeTemplate } from '../ui/code-editor.component';
+import { RouterLink } from '@angular/router';
+import { AuthService, PasskeyCredential } from '../core/auth.service';
 import { WebhooksConfigComponent } from './webhooks-config.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { ThemeService } from '../core/theme.service';
+import { ThemeMode, ThemeService } from '../core/theme.service';
+import { IntelligenceService, ModelStatus } from '../core/services/intelligence.service';
+import { ToastService } from '../core/services/toast.service';
+import { PageHeaderComponent } from '../ui/molecules/page-header.component';
+import { SettingRowComponent } from '../ui/molecules/setting-row.component';
+import { AlertComponent } from '../ui/molecules/alert.component';
+import { AvatarComponent } from '../ui/atoms/avatar.component';
+import { ButtonComponent } from '../ui/atoms/button.component';
+import { BadgeComponent } from '../ui/atoms/badge.component';
+import { InputComponent } from '../ui/atoms/input.component';
+import { ToggleComponent } from '../ui/atoms/toggle.component';
+import { SelectComponent } from '../ui/atoms/select.component';
+import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
+import {
+  LucideUser,
+  LucideShieldCheck,
+  LucideSliders,
+  LucideServer,
+  LucideKeyRound,
+  LucideArrowRight,
+  LucideTrash2,
+  LucideSparkles,
+  LucideRotateCcw,
+} from '@lucide/angular';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
   imports: [
-    MainLayoutComponent,
     ReactiveFormsModule,
-    CodeEditorComponent,
+    RouterLink,
     WebhooksConfigComponent,
     TranslatePipe,
+    PageHeaderComponent,
+    SettingRowComponent,
+    AlertComponent,
+    AvatarComponent,
+    ButtonComponent,
+    BadgeComponent,
+    InputComponent,
+    ToggleComponent,
+    SelectComponent,
+    SegmentedComponent,
+    LucideUser,
+    LucideShieldCheck,
+    LucideSliders,
+    LucideServer,
+    LucideKeyRound,
+    LucideArrowRight,
+    LucideTrash2,
+    LucideSparkles,
+    LucideRotateCcw,
   ],
   template: `
-    <app-main-layout>
-      <div class="max-w-3xl mx-auto py-8">
-        <header class="mb-10">
-          <h1 class="text-4xl tracking-tight font-medium text-zinc-900 dark:text-zinc-50 mb-3">
-            User Settings
-          </h1>
-          <p class="text-zinc-600 dark:text-zinc-400 text-lg leading-relaxed max-w-[65ch]">
-            Manage your account preferences, security, and authentication methods.
-          </p>
-        </header>
+    <div class="max-w-[800px] mx-auto">
+      <app-page-header
+        [title]="'SETTINGS.TITLE' | translate"
+        [subtitle]="'SETTINGS.SUBTITLE' | translate"
+      ></app-page-header>
 
-        <div class="flex flex-col gap-6">
-          <!-- Profile Section -->
-          <section
-            class="bg-white dark:bg-[#121212] rounded-[2rem] shadow-sm border border-zinc-200 dark:border-zinc-800/50 p-8"
-          >
-            <h2
-              class="text-xl font-medium text-zinc-900 dark:text-zinc-100 mb-6 flex items-center gap-2"
-            >
-              <svg
-                class="w-5 h-5 text-zinc-600 dark:text-zinc-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                />
-              </svg>
-              Profile Information
-            </h2>
-
-            <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-6">
-              <div>
-                <label class="block text-sm font-medium text-zinc-600 dark:text-zinc-400 mb-2"
-                  >Display Name</label
-                >
-                <input
-                  type="text"
-                  formControlName="name"
-                  placeholder="John Doe"
-                  class="w-full px-4 py-3 bg-zinc-50 dark:bg-[#0a0a0a] border border-zinc-200 dark:border-zinc-800/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/50 transition-all text-sm text-zinc-800 dark:text-zinc-200"
-                />
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium text-zinc-600 dark:text-zinc-400 mb-2"
-                  >Email Address</label
-                >
-                <input
-                  type="email"
-                  formControlName="email"
-                  class="w-full px-4 py-3 bg-zinc-50 dark:bg-[#0a0a0a] border border-zinc-200 dark:border-zinc-800/50 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500/50 transition-all text-sm text-zinc-800 dark:text-zinc-200"
-                />
-              </div>
-
-              <div class="flex flex-col sm:flex-row sm:items-end justify-between mt-2 gap-4">
-                <div>
-                  <label class="block text-sm font-medium text-zinc-600 dark:text-zinc-400 mb-2"
-                    >Role</label
-                  >
-                  <div
-                    class="inline-flex px-3 py-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded-full text-xs font-medium uppercase tracking-wider"
-                  >
-                    {{ authService.currentUser()?.role || 'Member' }}
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  [disabled]="profileForm.invalid || !profileForm.dirty || loading()"
-                  class="w-full sm:w-auto px-6 py-2.5 bg-zinc-100 hover:bg-white text-zinc-950 rounded-full text-sm font-medium transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-                >
-                  @if (loading()) {
-                    <span
-                      class="inline-block w-4 h-4 border-2 border-zinc-900/30 border-t-zinc-950 rounded-full animate-spin"
-                    ></span>
-                  }
-                  Save Changes
-                </button>
-              </div>
-
-              @if (successMessage()) {
-                <div
-                  class="p-3 bg-emerald-500/10 text-emerald-400 rounded-xl text-sm border border-emerald-500/20 mt-2"
-                >
-                  {{ successMessage() }}
-                </div>
-              }
-              @if (errorMessage()) {
-                <div
-                  class="p-3 bg-red-950/30 text-red-400 rounded-xl text-sm border border-red-900/50 mt-2"
-                >
-                  {{ errorMessage() }}
-                </div>
-              }
-            </form>
-          </section>
-
-          <!-- Security Section -->
-          <section
-            class="bg-white dark:bg-[#121212] rounded-[2rem] shadow-sm border border-zinc-200 dark:border-zinc-800/50 p-8"
-          >
-            <div class="flex items-center justify-between mb-6">
-              <h2
-                class="text-xl font-medium text-zinc-900 dark:text-zinc-100 flex items-center gap-2"
-              >
-                <svg
-                  class="w-5 h-5 text-zinc-600 dark:text-zinc-400"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    stroke-width="2"
-                    d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"
-                  />
-                </svg>
-                Security & Passkeys
+      <div class="flex flex-col gap-8">
+        <!-- Profile Section -->
+        <section
+          class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+        >
+          <div class="flex items-center gap-4 mb-6">
+            <app-avatar [name]="avatarName()" size="lg"></app-avatar>
+            <div>
+              <h2 class="text-heading-h2 font-medium text-text-primary flex items-center gap-2.5">
+                <svg lucideUser class="w-5 h-5 text-icon-secondary"></svg>
+                <span>{{ 'SETTINGS.PROFILE_TITLE' | translate }}</span>
               </h2>
-            </div>
-
-            <div class="flex flex-col gap-4">
-              <p class="text-zinc-600 dark:text-zinc-400 text-sm leading-relaxed mb-2">
-                Enhance your account security by registering a Passkey (Touch ID, Face ID, or
-                Windows Hello). This allows you to login instantly without typing a password.
+              <p class="text-body-sm text-text-secondary mt-0.5">
+                {{ authService.currentUser()?.email }}
               </p>
-
-              <div
-                class="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-zinc-50 dark:bg-[#0a0a0a] border border-zinc-200 dark:border-zinc-800/50 rounded-2xl gap-4"
-              >
-                <div class="flex items-center gap-4">
-                  <div
-                    class="w-10 h-10 rounded-full bg-zinc-200/50 dark:bg-zinc-800/50 flex items-center justify-center text-zinc-600 dark:text-zinc-400 shrink-0"
-                  >
-                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        stroke-width="2"
-                        d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"
-                      />
-                    </svg>
-                  </div>
-                  <div>
-                    <p class="text-zinc-800 dark:text-zinc-200 font-medium text-sm">
-                      Hardware Passkeys
-                    </p>
-                    <p class="text-zinc-500 text-xs mt-0.5">Not configured</p>
-                  </div>
-                </div>
-                <button
-                  (click)="setupPasskey()"
-                  class="w-full sm:w-auto px-4 py-2 bg-zinc-100 hover:bg-white text-zinc-950 rounded-full text-sm font-medium transition-colors"
-                >
-                  Setup Passkey
-                </button>
-              </div>
             </div>
-          </section>
+          </div>
 
-          <!-- Webhooks Section -->
-          <app-webhooks-config></app-webhooks-config>
+          <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-5">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <app-input
+                inputId="settings-name"
+                type="text"
+                formControlName="name"
+                size="md"
+                placeholder="John Doe"
+                [label]="'SETTINGS.DISPLAY_NAME' | translate"
+              ></app-input>
 
-          <!-- Preferences Section -->
-          <section
-            class="bg-white dark:bg-[#121212] rounded-[2rem] shadow-sm border border-zinc-200 dark:border-zinc-800/50 p-8"
-          >
-            <h2
-              class="text-xl font-medium text-zinc-900 dark:text-zinc-100 mb-6 flex items-center gap-2"
-            >
-              <svg
-                class="w-5 h-5 text-zinc-600 dark:text-zinc-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-                />
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-                />
-              </svg>
-              {{ 'SETTINGS.PREFERENCES_TITLE' | translate }}
-            </h2>
-
-            <div
-              class="flex items-center justify-between py-2 border-b border-zinc-200 dark:border-zinc-800/50 mb-4 pb-4"
-            >
-              <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium text-zinc-800 dark:text-zinc-200">{{
-                  'COMMON.LANGUAGE' | translate
-                }}</label>
-                <span class="text-xs text-zinc-500">{{
-                  'SETTINGS.LANGUAGE_DESC' | translate
-                }}</span>
-              </div>
-
-              <select
-                class="bg-zinc-100 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 text-sm rounded-lg px-3 py-2 outline-none focus:border-zinc-300 dark:border-zinc-700"
-                (change)="changeLanguage($event)"
-              >
-                <option value="en" [selected]="translateService.currentLang() === 'en'">
-                  English
-                </option>
-                <option value="es" [selected]="translateService.currentLang() === 'es'">
-                  Español
-                </option>
-                <option value="pt" [selected]="translateService.currentLang() === 'pt'">
-                  Português
-                </option>
-              </select>
+              <app-input
+                inputId="settings-email"
+                type="email"
+                formControlName="email"
+                size="md"
+                [label]="'SETTINGS.EMAIL_ADDRESS' | translate"
+              ></app-input>
             </div>
 
-            <div class="flex items-center justify-between py-2">
-              <div class="flex flex-col gap-1">
-                <label class="text-sm font-medium text-zinc-800 dark:text-zinc-200">{{
-                  'SETTINGS.DARK_MODE' | translate
-                }}</label>
-                <span class="text-xs text-zinc-500">{{
-                  'SETTINGS.DARK_MODE_DESC' | translate
-                }}</span>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
+              <div class="flex items-center gap-2.5">
+                <span class="text-label text-text-primary">{{ 'SETTINGS.ACCOUNT_ROLE' | translate }}:</span>
+                <app-badge
+                  [label]="authService.currentUser()?.role || 'Member'"
+                  tone="accent"
+                  [dot]="true"
+                ></app-badge>
               </div>
-              <label class="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  [checked]="themeService.isDarkMode()"
-                  (change)="themeService.toggleTheme()"
-                  class="sr-only peer"
-                />
-                <div
-                  class="w-11 h-6 bg-zinc-300 dark:bg-zinc-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"
-                ></div>
-              </label>
-            </div>
-          </section>
-          <section
-            class="bg-white dark:bg-[#121212] rounded-[2rem] shadow-sm border border-zinc-200 dark:border-zinc-800/50 p-8"
-          >
-            <h2
-              class="text-xl font-medium text-zinc-900 dark:text-zinc-100 mb-6 flex items-center gap-2"
-            >
-              <svg
-                class="w-5 h-5 text-zinc-600 dark:text-zinc-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
+
+              <app-button
+                (click)="saveProfile()"
+                [disabled]="profileForm.invalid || !profileForm.dirty || loading()"
+                variant="primary"
+                size="md"
               >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"
-                />
-              </svg>
-              Advanced Configuration (JSON)
-            </h2>
-            <p class="text-zinc-600 dark:text-zinc-400 text-sm mb-6">
-              Use the editor below to safely build your custom JSON configurations. You can use
-              ready-made templates to start quickly without worrying about formatting errors.
+                @if (loading()) {
+                  <span
+                    class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-1.5"
+                  ></span>
+                }
+                {{ 'COMMON.SAVE_CHANGES' | translate }}
+              </app-button>
+            </div>
+
+            @if (successMessage()) {
+              <app-alert tone="success" [description]="successMessage()"></app-alert>
+            }
+            @if (errorMessage()) {
+              <app-alert tone="danger" [description]="errorMessage()"></app-alert>
+            }
+          </form>
+        </section>
+
+        <!-- Security & Passkeys Section -->
+        <section
+          class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+        >
+          <h2 class="text-heading-h2 font-medium text-text-primary mb-6 flex items-center gap-2.5">
+            <svg lucideShieldCheck class="w-5 h-5 text-icon-secondary"></svg>
+            <span>{{ 'SETTINGS.SECURITY_TITLE' | translate }}</span>
+          </h2>
+
+          <div class="flex flex-col gap-4">
+            <p class="text-body-sm text-text-secondary leading-relaxed">
+              {{ 'SETTINGS.SECURITY_DESC' | translate }}
             </p>
 
-            <app-code-editor
-              title="Custom JSON Data"
-              language="json"
-              height="350px"
-              [code]="customConfigCode"
-              [templates]="jsonTemplates"
-              (codeChange)="onCodeChange($event)"
-            ></app-code-editor>
+            <div
+              class="flex flex-col sm:flex-row sm:items-center justify-between p-4 bg-bg-field border border-border-default rounded-xl gap-4"
+            >
+              <div class="flex items-center gap-3.5">
+                <div
+                  class="w-10 h-10 rounded-full bg-bg-muted flex items-center justify-center text-icon-secondary shrink-0"
+                >
+                  <svg lucideKeyRound class="w-5 h-5"></svg>
+                </div>
+                <div>
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <p class="text-sm font-medium text-text-primary">
+                      {{ 'SETTINGS.HARDWARE_PASSKEYS' | translate }}
+                    </p>
+                    @if (!passkeysLoading() && !passkeysError()) {
+                      <app-badge
+                        [label]="
+                          passkeys().length > 0
+                            ? ('SETTINGS.CONFIGURED' | translate)
+                            : ('SETTINGS.NOT_CONFIGURED' | translate)
+                        "
+                        [tone]="passkeys().length > 0 ? 'accent' : 'neutral'"
+                        [dot]="true"
+                      ></app-badge>
+                    }
+                  </div>
+                  <p class="text-xs text-text-tertiary mt-0.5">
+                    @if (passkeysLoading()) {
+                      {{ 'SETTINGS.PASSKEYS_CHECKING' | translate }}
+                    } @else if (passkeysError()) {
+                      {{ 'SETTINGS.PASSKEYS_ERROR' | translate }}
+                    } @else if (passkeys().length === 0) {
+                      {{ 'SETTINGS.PASSKEYS_NONE' | translate }}
+                    } @else if (passkeys().length === 1) {
+                      {{ 'SETTINGS.PASSKEYS_ONE' | translate }}
+                    } @else {
+                      {{ 'SETTINGS.PASSKEYS_MANY' | translate: { count: passkeys().length } }}
+                    }
+                  </p>
+                </div>
+              </div>
+
+              <app-button (click)="setupPasskey()" variant="secondary" size="md">
+                {{
+                  passkeys().length > 0
+                    ? ('SETTINGS.ADD_PASSKEY' | translate)
+                    : ('SETTINGS.SETUP_PASSKEY' | translate)
+                }}
+              </app-button>
+            </div>
+
+            @if (passkeys().length > 0) {
+              <div class="flex flex-col gap-2.5">
+                @for (passkey of passkeys(); track passkey.id; let i = $index) {
+                  <div
+                    class="flex items-center justify-between gap-4 px-4 py-3 rounded-xl border border-border-default bg-bg-surface"
+                  >
+                    <div class="flex items-center gap-3 min-w-0">
+                      <svg lucideKeyRound class="w-4 h-4 text-icon-secondary shrink-0"></svg>
+                      <div class="min-w-0">
+                        <p class="text-sm font-medium text-text-primary truncate">
+                          Passkey {{ i + 1 }}
+                          <span class="font-mono text-xs text-text-tertiary ml-1.5"
+                            >••••{{ passkey.credentialID.slice(-8) }}</span
+                          >
+                        </p>
+                        <p class="text-xs text-text-tertiary mt-0.5">
+                          {{
+                            passkey.transports.length > 0
+                              ? passkey.transports.join(', ')
+                              : 'FIDO2 / WebAuthn'
+                          }}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      (click)="removePasskey(passkey.id)"
+                      [disabled]="removingPasskeyId() === passkey.id"
+                      class="p-2 rounded-full text-icon-tertiary hover:text-icon-danger hover:bg-bg-danger-subtle transition-colors disabled:opacity-50"
+                      [title]="'SETTINGS.REMOVE_PASSKEY' | translate"
+                      [attr.aria-label]="'SETTINGS.REMOVE_PASSKEY' | translate"
+                    >
+                      <svg lucideTrash2 class="w-4 h-4"></svg>
+                    </button>
+                  </div>
+                }
+              </div>
+            }
+
+            @if (passkeySuccessMessage()) {
+              <app-alert tone="success" [description]="passkeySuccessMessage()"></app-alert>
+            }
+            @if (passkeyErrorMessage() || passkeysError()) {
+              <app-alert
+                tone="danger"
+                [description]="passkeyErrorMessage() || passkeysError()"
+              ></app-alert>
+            }
+          </div>
+        </section>
+
+        <!-- Personalization & On-device ML Section -->
+        <section
+          class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <h2 class="text-heading-h2 font-medium text-text-primary flex items-center gap-2.5">
+              <svg lucideSparkles class="w-5 h-5 text-icon-accent"></svg>
+              <span>{{ 'SETTINGS.ML_TITLE' | translate }}</span>
+            </h2>
+
+            @if (modelStatus(); as ms) {
+              <app-badge
+                [label]="ms.isActive ? ('SETTINGS.ML_ACTIVE' | translate) : ('SETTINGS.ML_LEARNING' | translate)"
+                [tone]="ms.isActive ? 'accent' : 'neutral'"
+                [dot]="true"
+              ></app-badge>
+            }
+          </div>
+
+          <p class="text-body-sm text-text-secondary mb-4">
+            {{ 'SETTINGS.ML_DESC' | translate }}
+          </p>
+
+          @if (modelStatus(); as ms) {
+            <div class="grid grid-cols-2 gap-3 mb-5">
+              <div class="rounded-xl border border-border-subtle bg-bg-field px-4 py-3">
+                <span class="text-overline uppercase text-text-tertiary block">
+                  {{ 'SETTINGS.ML_RELEVANT_SAMPLES' | translate }}
+                </span>
+                <span class="text-heading-h3 font-medium text-text-primary">{{ ms.relevantCount }}</span>
+              </div>
+              <div class="rounded-xl border border-border-subtle bg-bg-field px-4 py-3">
+                <span class="text-overline uppercase text-text-tertiary block">
+                  {{ 'SETTINGS.ML_CLICKBAIT_SAMPLES' | translate }}
+                </span>
+                <span class="text-heading-h3 font-medium text-text-primary">{{ ms.clickbaitCount }}</span>
+              </div>
+            </div>
+          }
+
+          <div class="divide-y divide-border-subtle">
+            <app-setting-row
+              [title]="'SETTINGS.ML_AUTO_SUMMARIZE' | translate"
+              [description]="'SETTINGS.ML_AUTO_SUMMARIZE_DESC' | translate"
+            >
+              <app-toggle
+                [checked]="autoSummarize()"
+                [label]="'SETTINGS.ML_AUTO_SUMMARIZE' | translate"
+                (checkedChange)="onToggleAutoSummarize($event)"
+              ></app-toggle>
+            </app-setting-row>
+
+            <app-setting-row
+              [title]="'SETTINGS.ML_HIDE_CLICKBAIT' | translate"
+              [description]="'SETTINGS.ML_HIDE_CLICKBAIT_DESC' | translate"
+            >
+              <app-toggle
+                [checked]="hideClickbait()"
+                [label]="'SETTINGS.ML_HIDE_CLICKBAIT' | translate"
+                (checkedChange)="onToggleHideClickbait($event)"
+              ></app-toggle>
+            </app-setting-row>
+
+            <app-setting-row
+              [title]="'SETTINGS.ML_RESET_TITLE' | translate"
+              [description]="'SETTINGS.ML_RESET_DESC' | translate"
+            >
+              <app-button
+                variant="danger"
+                size="sm"
+                [disabled]="resettingModel()"
+                (click)="resetTasteModel()"
+              >
+                <svg lucideRotateCcw class="w-3.5 h-3.5"></svg>
+                <span>{{ 'SETTINGS.ML_RESET_BTN' | translate }}</span>
+              </app-button>
+            </app-setting-row>
+          </div>
+        </section>
+
+        <!-- Webhooks Section -->
+        <app-webhooks-config></app-webhooks-config>
+
+        <!-- Preferences Section -->
+        <section
+          class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+        >
+          <h2 class="text-heading-h2 font-medium text-text-primary mb-6 flex items-center gap-2.5">
+            <svg lucideSliders class="w-5 h-5 text-icon-secondary"></svg>
+            <span>{{ 'SETTINGS.PREFERENCES_TITLE' | translate }}</span>
+          </h2>
+
+          <div class="divide-y divide-border-subtle">
+            <app-setting-row
+              [title]="'COMMON.LANGUAGE' | translate"
+              [description]="'SETTINGS.LANGUAGE_DESC' | translate"
+            >
+              <div class="w-36">
+                <app-select
+                  [options]="languageOptions"
+                  [value]="translateService.currentLang() || 'en'"
+                  (valueChange)="onLangChange($event)"
+                ></app-select>
+              </div>
+            </app-setting-row>
+
+            <app-setting-row
+              [title]="'SETTINGS.THEME_MODE' | translate"
+              [description]="'SETTINGS.THEME_MODE_DESC' | translate"
+            >
+              <app-segmented
+                [options]="themeOptions()"
+                [value]="themeMode()"
+                (valueChange)="onThemeModeChange($event)"
+                [ariaLabel]="'SETTINGS.THEME_MODE' | translate"
+              ></app-segmented>
+            </app-setting-row>
+
+            <app-setting-row
+              [title]="'SETTINGS.OPEN_NEW_TAB' | translate"
+              [description]="'SETTINGS.OPEN_NEW_TAB_DESC' | translate"
+            >
+              <app-toggle
+                [checked]="openInNewTab()"
+                [label]="'SETTINGS.OPEN_NEW_TAB' | translate"
+                (checkedChange)="onToggleOpenInNewTab($event)"
+              ></app-toggle>
+            </app-setting-row>
+          </div>
+        </section>
+
+        <!-- Admin Portal Link (Visible only for admins) -->
+        @if (authService.isAdmin()) {
+          <section
+            class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+          >
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div class="flex items-center gap-3.5">
+                <div
+                  class="w-10 h-10 rounded-full bg-bg-accent-subtle text-icon-accent flex items-center justify-center shrink-0"
+                >
+                  <svg lucideServer class="w-5 h-5"></svg>
+                </div>
+                <div>
+                  <h3 class="text-sm font-medium text-text-primary">
+                    {{ 'ADMIN.TITLE' | translate }}
+                  </h3>
+                  <p class="text-xs text-text-secondary mt-0.5">
+                    {{ 'SETTINGS.ADMIN_DESC' | translate }}
+                  </p>
+                </div>
+              </div>
+
+              <a routerLink="/admin">
+                <app-button variant="secondary" size="md">
+                  <span>{{ 'SETTINGS.OPEN_ADMIN' | translate }}</span>
+                  <svg lucideArrowRight class="w-4 h-4"></svg>
+                </app-button>
+              </a>
+            </div>
           </section>
-        </div>
+        }
       </div>
-    </app-main-layout>
+    </div>
   `,
 })
-export class SettingsComponent {
+export class SettingsComponent implements OnInit {
   authService = inject(AuthService);
   translateService = inject(TranslateService);
   themeService = inject(ThemeService);
+  private intelligenceService = inject(IntelligenceService, { optional: true });
+  private toast = inject(ToastService, { optional: true });
   private fb = inject(FormBuilder);
 
   loading = signal(false);
   successMessage = signal('');
   errorMessage = signal('');
 
+  passkeys = signal<PasskeyCredential[]>([]);
+  passkeysLoading = signal(false);
+  passkeysError = signal('');
+  passkeySuccessMessage = signal('');
+  passkeyErrorMessage = signal('');
+  removingPasskeyId = signal<string | null>(null);
+
+  modelStatus = signal<ModelStatus | null>(null);
+  resettingModel = signal(false);
+
+  themeMode = computed<ThemeMode>(() => this.themeService.themeMode?.() ?? 'system');
+  openInNewTab = computed<boolean>(() => this.themeService.openInNewTab?.() ?? true);
+  autoSummarize = computed<boolean>(() => this.themeService.autoSummarize?.() ?? true);
+  hideClickbait = computed<boolean>(() => this.themeService.hideClickbait?.() ?? false);
+
+  avatarName = computed(
+    () =>
+      this.profileForm.get('name')?.value ||
+      this.authService.currentUser()?.name ||
+      this.authService.currentUser()?.email ||
+      'User',
+  );
+
+  themeOptions = computed<SegmentOption[]>(() => [
+    { label: this.t('SETTINGS.SYSTEM', 'System'), value: 'system', icon: 'monitor' },
+    { label: this.t('SETUP.LIGHT', 'Light'), value: 'light', icon: 'sun' },
+    { label: this.t('SETUP.DARK', 'Dark'), value: 'dark', icon: 'moon' },
+  ]);
+
+  ngOnInit() {
+    void this.loadPasskeys();
+    void this.loadModelStatus();
+  }
+
+  languageOptions = [
+    { label: 'English', value: 'en' },
+    { label: 'Español', value: 'es' },
+    { label: 'Português', value: 'pt' },
+  ];
+
   profileForm = this.fb.group({
     name: [this.authService.currentUser()?.name || ''],
     email: [this.authService.currentUser()?.email || '', [Validators.required, Validators.email]],
   });
 
-  customConfigCode = '{\n  "feature_flags": {\n    "new_dashboard": false\n  }\n}';
+  onLangChange(lang: string) {
+    this.translateService.use(lang);
+    try {
+      localStorage.setItem('lang', lang);
+    } catch {
+      /* ignore */
+    }
+  }
 
-  jsonTemplates: CodeTemplate[] = [
-    {
-      name: 'Configuração Básica',
-      code: '{\n  "theme": "dark",\n  "notifications": true\n}',
-    },
-    {
-      name: 'Integração de API',
-      code: '{\n  "api_endpoint": "https://api.example.com",\n  "timeout_ms": 5000,\n  "retries": 3,\n  "headers": {\n    "Authorization": "Bearer <TOKEN>"\n  }\n}',
-    },
-    {
-      name: 'Regras de Permissão (Roles)',
-      code: '{\n  "roles": [\n    {\n      "id": "admin",\n      "permissions": ["read", "write", "delete"]\n    },\n    {\n      "id": "viewer",\n      "permissions": ["read"]\n    }\n  ]\n}',
-    },
-  ];
+  onThemeModeChange(mode: ThemeMode) {
+    if (this.themeService.setThemeMode) {
+      this.themeService.setThemeMode(mode);
+    } else if (mode === 'dark') {
+      this.themeService.setDarkTheme?.();
+    } else if (mode === 'light') {
+      this.themeService.setLightTheme?.();
+    }
+  }
 
-  onCodeChange(newCode: string) {
-    this.customConfigCode = newCode;
+  onToggleOpenInNewTab(value: boolean) {
+    this.themeService.setOpenInNewTab?.(value);
+  }
+
+  onToggleAutoSummarize(value: boolean) {
+    this.themeService.setAutoSummarize?.(value);
+  }
+
+  onToggleHideClickbait(value: boolean) {
+    this.themeService.setHideClickbait?.(value);
+  }
+
+  async loadModelStatus() {
+    if (!this.intelligenceService?.getModelStatus) return;
+    try {
+      const status = await this.intelligenceService.getModelStatus();
+      this.modelStatus.set(status);
+    } catch {
+      /* optional intelligence endpoint */
+    }
+  }
+
+  async resetTasteModel() {
+    if (!this.intelligenceService?.resetModel) return;
+    this.resettingModel.set(true);
+    try {
+      await this.intelligenceService.resetModel();
+      this.modelStatus.set({ relevantCount: 0, clickbaitCount: 0, isActive: false });
+      this.toast?.success(this.t('SETTINGS.ML_RESET_SUCCESS', 'Taste model reset'));
+    } catch {
+      this.toast?.error(this.t('SETTINGS.ML_RESET_ERROR', 'Could not reset taste model'));
+    } finally {
+      this.resettingModel.set(false);
+    }
   }
 
   async saveProfile() {
@@ -352,38 +541,77 @@ export class SettingsComponent {
     try {
       const { name, email } = this.profileForm.value;
       await this.authService.updateProfile(name!, email!);
-      this.successMessage.set('Profile updated successfully.');
+      this.successMessage.set(this.t('SETTINGS.PROFILE_UPDATED', 'Profile updated successfully.'));
       this.profileForm.markAsPristine();
     } catch (err: any) {
-      this.errorMessage.set(err.error?.message || err.message || 'Failed to update profile');
+      this.errorMessage.set(
+        err.error?.message ||
+          err.message ||
+          this.t('SETTINGS.PROFILE_UPDATE_ERROR', 'Failed to update profile'),
+      );
     } finally {
       this.loading.set(false);
     }
   }
 
-  async setupPasskey() {
-    this.errorMessage.set('');
-    this.successMessage.set('');
-    const email = this.authService.currentUser()?.email;
-    if (!email) {
-      this.errorMessage.set('Email is required to setup a passkey.');
-      return;
+  async loadPasskeys() {
+    if (!this.authService.listPasskeys) return;
+    this.passkeysLoading.set(true);
+    this.passkeysError.set('');
+    try {
+      const items = await this.authService.listPasskeys();
+      this.passkeys.set(items);
+    } catch {
+      this.passkeysError.set(this.t('SETTINGS.PASSKEYS_LOAD_ERROR', 'Failed to load registered passkeys.'));
+    } finally {
+      this.passkeysLoading.set(false);
     }
+  }
+
+  async setupPasskey() {
+    this.passkeyErrorMessage.set('');
+    this.passkeySuccessMessage.set('');
 
     try {
-      await this.authService.registerPasskey(email);
-      this.successMessage.set('Passkey registered successfully!');
+      await this.authService.registerPasskey();
+      await this.loadPasskeys();
+      this.passkeySuccessMessage.set(
+        this.t('SETTINGS.PASSKEY_REGISTERED', 'Passkey registered successfully!'),
+      );
     } catch (err: any) {
-      this.errorMessage.set(
+      this.passkeyErrorMessage.set(
         err.error?.message ||
           err.message ||
-          'Failed to setup passkey. Ensure your browser/device supports WebAuthn.',
+          this.t(
+            'SETTINGS.PASSKEY_SETUP_ERROR',
+            'Failed to setup passkey. Ensure your browser/device supports WebAuthn.',
+          ),
       );
     }
   }
 
-  changeLanguage(event: Event) {
-    const select = event.target as HTMLSelectElement;
-    this.translateService.use(select.value);
+  async removePasskey(id: string) {
+    this.passkeyErrorMessage.set('');
+    this.passkeySuccessMessage.set('');
+    this.removingPasskeyId.set(id);
+
+    try {
+      await this.authService.deletePasskey(id);
+      this.passkeys.update((items) => items.filter((item) => item.id !== id));
+      this.passkeySuccessMessage.set(
+        this.t('SETTINGS.PASSKEY_REMOVED', 'Passkey removed successfully.'),
+      );
+    } catch (err: any) {
+      this.passkeyErrorMessage.set(
+        err.error?.message || err.message || this.t('SETTINGS.PASSKEY_REMOVE_ERROR', 'Failed to remove passkey.'),
+      );
+    } finally {
+      this.removingPasskeyId.set(null);
+    }
+  }
+
+  private t(key: string, fallback: string): string {
+    const res = this.translateService.instant(key);
+    return !res || res === key ? fallback : res;
   }
 }

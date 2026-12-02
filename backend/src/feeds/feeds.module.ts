@@ -8,11 +8,20 @@ import { Source } from './entities/source.entity';
 import { Subscription } from './entities/subscription.entity';
 import { Article } from './entities/article.entity';
 import { UserArticleState } from './entities/user-article-state.entity';
+import { CustomFeed } from './entities/custom-feed.entity';
+import { Notification } from './entities/notification.entity';
 import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Source, Subscription, Article, UserArticleState]),
+    TypeOrmModule.forFeature([
+      Source,
+      Subscription,
+      Article,
+      UserArticleState,
+      CustomFeed,
+      Notification,
+    ]),
     BullModule.registerQueue({
       name: 'scraper',
     }),
@@ -20,5 +29,6 @@ import { AuthModule } from '../auth/auth.module';
   ],
   controllers: [FeedsController],
   providers: [FeedsService, FeedsScheduler],
+  exports: [FeedsService],
 })
 export class FeedsModule {}

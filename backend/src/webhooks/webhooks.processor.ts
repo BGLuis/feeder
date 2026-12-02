@@ -1,12 +1,24 @@
 import { Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bullmq';
 import * as crypto from 'crypto';
+import { Repository } from 'typeorm';
 import { safeFetch, SsrfBlockedError } from '../common/net/ssrf-guard';
+import { decryptSecret } from '../common/crypto/secret-box';
+import { Webhook } from './entities/webhook.entity';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const MAX_RESPONSE_BYTES = 64 * 1024;
+const ERROR_MAX_CHARS = 1_000;
+
+export interface WebhookDispatchJobData {
+  webhookId?: string;
+  targetUrl: string;
+  secret: string;
+  payload: any;
+}
 
 @Processor('webhooks', {
   concurrency: 10,
@@ -15,24 +27,33 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 export class WebhooksProcessor extends WorkerHost {
   private readonly logger = new Logger(WebhooksProcessor.name);
 
-  constructor(private readonly config: ConfigService) {
+  constructor(
+    private readonly config: ConfigService,
+    @Optional()
+    @InjectRepository(Webhook)
+    private readonly webhookRepository?: Repository<Webhook>,
+  ) {
     super();
   }
 
-  async process(
-    job: Job<{ targetUrl: string; secret: string; payload: any }, any, string>,
-  ): Promise<any> {
-    const { targetUrl, secret, payload } = job.data;
+  async process(job: Job<WebhookDispatchJobData, any, string>): Promise<any> {
+    const { webhookId, targetUrl, secret, payload } = job.data;
 
     if (!secret) {
       // Unsignable — do not silently deliver an unauthenticated request.
-      throw new Error(`Webhook job ${job.id} has no signing secret`);
+      const msg = `Webhook job ${job.id} has no signing secret`;
+      await this.recordDelivery(webhookId, null, msg);
+      throw new Error(msg);
     }
+
+    // Secrets are stored and queued encrypted; recover the real key only here,
+    // in memory, to sign. decryptSecret passes plaintext through for pre-encryption rows.
+    const signingSecret = decryptSecret(secret);
 
     const payloadString = JSON.stringify(payload);
     const timestamp = Math.floor(Date.now() / 1000).toString();
     const signature = crypto
-      .createHmac('sha256', secret)
+      .createHmac('sha256', signingSecret)
       .update(`${timestamp}.${payloadString}`)
       .digest('hex');
 
@@ -60,8 +81,11 @@ export class WebhooksProcessor extends WorkerHost {
         this.logger.warn(
           `Webhook ${job.id} blocked: ${error.message}. Discarding.`,
         );
+        await this.recordDelivery(webhookId, null, error.message);
         return { blocked: true, reason: error.message };
       }
+      const errMsg = error instanceof Error ? error.message : String(error);
+      await this.recordDelivery(webhookId, null, errMsg);
       this.logger.error(`Failed to dispatch webhook ${job.id}`, error as Error);
       throw error;
     }
@@ -70,14 +94,34 @@ export class WebhooksProcessor extends WorkerHost {
     await this.drain(response);
 
     if (!response.ok) {
+      const errMsg = `Webhook ${job.id} -> ${targetUrl} responded ${response.status}`;
+      await this.recordDelivery(webhookId, response.status, errMsg);
       // Treat as a failure so BullMQ retries with backoff.
-      throw new Error(
-        `Webhook ${job.id} -> ${targetUrl} responded ${response.status}`,
-      );
+      throw new Error(errMsg);
     }
 
+    await this.recordDelivery(webhookId, response.status, null);
     this.logger.log(`Webhook ${job.id} delivered (${response.status})`);
     return { status: response.status };
+  }
+
+  private async recordDelivery(
+    webhookId: string | undefined,
+    statusCode: number | null,
+    error: string | null,
+  ): Promise<void> {
+    if (!webhookId || !this.webhookRepository) return;
+    try {
+      await this.webhookRepository.update(webhookId, {
+        lastDeliveryAt: new Date(),
+        lastStatusCode: statusCode,
+        lastError: error ? error.slice(0, ERROR_MAX_CHARS) : null,
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Failed to record delivery status for webhook ${webhookId}: ${(err as Error).message}`,
+      );
+    }
   }
 
   private async drain(response: Response): Promise<void> {

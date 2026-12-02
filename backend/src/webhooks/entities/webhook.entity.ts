@@ -18,10 +18,12 @@ export class Webhook {
   @ManyToOne(() => User, (user) => user.webhooks, { onDelete: 'CASCADE' })
   user: Relation<User>;
 
-  @Column()
+  @Column({ length: 2048 })
   url: string;
 
-  @Column({ nullable: true })
+  // Stored encrypted at rest (secret-box, v1.* wire format); decrypted only at
+  // dispatch time to sign the HMAC. text, not varchar(255): ciphertext is longer.
+  @Column('text', { nullable: true })
   secret: string;
 
   @Column({ default: true })
@@ -35,4 +37,13 @@ export class Webhook {
 
   @Column('text', { nullable: true })
   payloadTemplate: string;
+
+  @Column({ type: 'datetime', nullable: true })
+  lastDeliveryAt: Date | null;
+
+  @Column({ type: 'int', nullable: true })
+  lastStatusCode: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  lastError: string | null;
 }

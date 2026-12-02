@@ -1,62 +1,109 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthLayoutComponent } from '../ui/templates/auth-layout.component';
+import { LucideRss } from '@lucide/angular';
 import { AuthService } from '../core/auth.service';
 import { FormsModule } from '@angular/forms';
+import { ButtonComponent } from '../ui/atoms/button.component';
+import { InputComponent } from '../ui/atoms/input.component';
+import { AlertComponent } from '../ui/molecules/alert.component';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 @Component({
   selector: 'app-register',
   standalone: true,
-  imports: [AuthLayoutComponent, FormsModule, RouterLink],
+  imports: [
+    AuthLayoutComponent,
+    LucideRss,
+    FormsModule,
+    RouterLink,
+    ButtonComponent,
+    InputComponent,
+    AlertComponent,
+    TranslatePipe,
+  ],
   template: `
     <app-auth-layout>
       <div class="w-full max-w-md mx-auto">
-        <div class="bg-white dark:bg-[#121212] rounded-[2rem] shadow-sm border border-zinc-200 dark:border-zinc-800/50 p-8 md:p-10 relative overflow-hidden">
-          <div class="absolute inset-0 bg-gradient-to-br from-zinc-800/10 to-transparent opacity-50"></div>
-          
+        <div
+          class="bg-bg-surface rounded-2xl shadow-elevation-2 border border-border-default p-8 md:p-10 relative overflow-hidden"
+        >
           <div class="relative z-10">
-            <div class="text-center mb-10">
-              <h1 class="text-4xl font-light text-zinc-900 dark:text-zinc-50 tracking-tight">Create Account</h1>
-              <p class="text-zinc-600 dark:text-zinc-400 mt-3 text-sm">Join the private aggregation platform.</p>
+            <div class="text-center mb-8">
+              <div
+                class="w-11 h-11 rounded-2xl bg-bg-inverse text-text-inverse flex items-center justify-center mx-auto mb-4 shadow-elevation-1"
+                aria-hidden="true"
+              >
+                <svg lucideRss class="w-5 h-5"></svg>
+              </div>
+              <h1 class="text-editorial-headline-l font-serif text-text-primary">
+                {{ 'AUTH.REGISTER_TITLE' | translate }}
+              </h1>
+              <p class="text-body text-text-secondary mt-2">
+                {{ 'AUTH.REGISTER_SUBTITLE' | translate }}
+              </p>
             </div>
 
-            <div class="space-y-6">
-              <div class="space-y-2 text-left">
-                <label class="text-sm font-medium text-zinc-800 dark:text-zinc-200 block">Email</label>
-                <input type="email" placeholder="nome@exemplo.com" [(ngModel)]="email"
-                  class="w-full px-4 py-3.5 bg-zinc-50 dark:bg-[#0a0a0a] border border-zinc-200 dark:border-zinc-800/50 rounded-2xl focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500/50 transition-all text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-600" />
+            <form (ngSubmit)="onRegister()" class="space-y-5">
+              <div class="text-left">
+                <app-input
+                  inputId="register-email"
+                  type="email"
+                  name="email"
+                  size="lg"
+                  leadingIcon="mail"
+                  autocomplete="email"
+                  placeholder="name@example.com"
+                  [label]="'AUTH.EMAIL' | translate"
+                  [ngModel]="email()"
+                  (ngModelChange)="email.set($event)"
+                ></app-input>
               </div>
-              
-              <div class="space-y-2 text-left">
-                <label class="text-sm font-medium text-zinc-800 dark:text-zinc-200 block">Password</label>
-                <input type="password" placeholder="••••••••" [(ngModel)]="password"
-                  class="w-full px-4 py-3.5 bg-zinc-50 dark:bg-[#0a0a0a] border border-zinc-200 dark:border-zinc-800/50 rounded-2xl focus:outline-none focus:ring-4 focus:ring-emerald-500/10 focus:border-emerald-500/50 transition-all text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-600" />
+
+              <div class="text-left">
+                <app-input
+                  inputId="register-password"
+                  type="password"
+                  name="password"
+                  size="lg"
+                  leadingIcon="lock"
+                  autocomplete="new-password"
+                  placeholder="••••••••"
+                  [label]="'AUTH.PASSWORD' | translate"
+                  [ngModel]="password()"
+                  (ngModelChange)="password.set($event)"
+                ></app-input>
               </div>
 
               @if (errorMessage()) {
-                <div class="p-4 bg-red-950/30 text-red-400 rounded-2xl text-sm border border-red-900/50 flex items-start gap-3">
-                  <svg class="w-5 h-5 flex-shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>{{ errorMessage() }}</span>
-                </div>
+                <app-alert tone="danger" [description]="errorMessage()"></app-alert>
               }
 
               <div class="pt-2">
-                <button (click)="onRegister()"
+                <app-button
+                  type="submit"
                   [disabled]="loading() || !email() || !password()"
-                  class="w-full bg-zinc-100 hover:bg-white text-zinc-950 px-8 py-3.5 rounded-full font-medium transition-all focus:outline-none focus:ring-4 focus:ring-zinc-100/10 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-3 text-sm shadow-sm">
+                  variant="primary"
+                  size="lg"
+                  customClass="w-full"
+                >
                   @if (loading()) {
-                    <span class="inline-block w-4 h-4 border-2 border-zinc-900/30 border-t-zinc-950 rounded-full animate-spin"></span>
+                    <span
+                      class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"
+                    ></span>
                   }
-                  Sign Up
-                </button>
+                  {{ 'AUTH.SIGN_UP' | translate }}
+                </app-button>
               </div>
-            </div>
+            </form>
 
-            <p class="text-center text-sm text-zinc-500 mt-8">
-              Already have an account? 
-              <a routerLink="/login" class="text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:text-white font-medium transition-colors">Sign in</a>
+            <p class="text-center text-body-sm text-text-secondary mt-8">
+              {{ 'AUTH.HAVE_ACCOUNT' | translate }}
+              <a
+                routerLink="/login"
+                class="text-text-accent hover:underline font-medium transition-colors ml-1"
+                >{{ 'AUTH.SIGN_IN' | translate }}</a
+              >
             </p>
           </div>
         </div>
@@ -67,6 +114,7 @@ import { FormsModule } from '@angular/forms';
 export class RegisterComponent {
   private authService = inject(AuthService);
   private router = inject(Router);
+  private translate = inject(TranslateService);
 
   email = signal('');
   password = signal('');
@@ -79,10 +127,17 @@ export class RegisterComponent {
     try {
       await this.authService.register(this.email(), this.password());
       this.router.navigate(['/']);
-    } catch (err) {
-      this.errorMessage.set('Failed to create account. Email might be in use.');
+    } catch {
+      this.errorMessage.set(
+        this.t('AUTH.REGISTER_FAILED', 'Failed to create account. Email might be in use.'),
+      );
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private t(key: string, fallback: string): string {
+    const res = this.translate.instant(key);
+    return !res || res === key ? fallback : res;
   }
 }

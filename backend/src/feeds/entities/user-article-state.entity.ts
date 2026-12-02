@@ -3,12 +3,20 @@ import {
   PrimaryGeneratedColumn,
   Column,
   ManyToOne,
+  UpdateDateColumn,
+  Index,
   type Relation,
 } from 'typeorm';
 import { User } from '../../auth/entities/user.entity';
 import { Article } from './article.entity';
 
+export enum ArticleFeedback {
+  RELEVANT = 'RELEVANT',
+  CLICKBAIT = 'CLICKBAIT',
+}
+
 @Entity()
+@Index(['user', 'article'])
 export class UserArticleState {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -26,4 +34,14 @@ export class UserArticleState {
 
   @Column({ default: false })
   isSaved: boolean;
+
+  @Column({
+    type: 'enum',
+    enum: ArticleFeedback,
+    nullable: true,
+  })
+  feedback: ArticleFeedback | null;
+
+  @UpdateDateColumn()
+  updatedAt: Date;
 }

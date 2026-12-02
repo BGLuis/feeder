@@ -1,7 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { LoginComponent } from './login.component';
 import { AuthService } from '../core/auth.service';
-import { Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { provideTranslateService } from '@ngx-translate/core';
 
 class MockAuthService {
   loginArgs: any[] = [];
@@ -13,40 +14,43 @@ class MockAuthService {
     return this.loginRes;
   }
   
-  loginWithPasskey(email: string) {
+  loginWithPasskey(email?: string) {
     this.loginWithPasskeyArgs = [email];
     return Promise.resolve({});
   }
 }
 
-class MockRouter {
-  navigateArgs: any[] = [];
-  navigate(args: any[]) {
-    this.navigateArgs = args;
-  }
-}
 
 describe('LoginComponent', () => {
   let component: LoginComponent;
   let fixture: ComponentFixture<LoginComponent>;
   let authServiceMock: MockAuthService;
-  let routerMock: MockRouter;
+  let navigateSpy: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
     authServiceMock = new MockAuthService();
-    routerMock = new MockRouter();
 
     await TestBed.configureTestingModule({
       imports: [LoginComponent],
       providers: [
         { provide: AuthService, useValue: authServiceMock },
-        { provide: Router, useValue: routerMock }
+        provideRouter([]),
+        provideTranslateService(),
       ]
     }).compileComponents();
 
+    navigateSpy = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
     fixture = TestBed.createComponent(LoginComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('should dispatch submit on the form and run onLogin', async () => {
+    const onLoginSpy = vi.spyOn(component, 'onLogin');
+    const form = fixture.nativeElement.querySelector('form');
+    expect(form).toBeTruthy();
+    form.dispatchEvent(new Event('submit'));
+    expect(onLoginSpy).toHaveBeenCalled();
   });
 
   it('should show error message on login failure', async () => {
@@ -57,7 +61,7 @@ describe('LoginComponent', () => {
     await component.onLogin();
     
     expect(authServiceMock.loginArgs).toEqual(['test@test.com', 'wrong']);
-    expect(component.errorMessage()).toBe('Falha no login. Verifique suas credenciais.');
+    expect(component.errorMessage()).toBe('Invalid credentials. Please try again.');
   });
 
   it('should navigate to dashboard on successful login', async () => {
@@ -67,15 +71,24 @@ describe('LoginComponent', () => {
     component.password.set('correct');
     await component.onLogin();
     
-    expect(routerMock.navigateArgs).toEqual(['/']);
+    expect(navigateSpy).toHaveBeenCalledWith('/');
     expect(component.errorMessage()).toBe('');
   });
 
-  it('should require email for passkey login', async () => {
-    component.email.set('');
+  it('should allow passkey login without email (usernameless)', async () => {
+    component.email.set('   ');
     await component.onLoginWithPasskey();
-    
-    expect(authServiceMock.loginWithPasskeyArgs).toEqual([]);
-    expect(component.errorMessage()).toBe('Informe seu email para usar Passkey.');
+
+    expect(authServiceMock.loginWithPasskeyArgs).toEqual([undefined]);
+    expect(component.errorMessage()).toBe('');
+    expect(navigateSpy).toHaveBeenCalledWith('/');
+  });
+
+  it('should navigate to returnUrl on successful passkey login', async () => {
+    component.email.set('test@test.com');
+    await component.onLoginWithPasskey();
+
+    expect(authServiceMock.loginWithPasskeyArgs).toEqual(['test@test.com']);
+    expect(navigateSpy).toHaveBeenCalledWith('/');
   });
 });

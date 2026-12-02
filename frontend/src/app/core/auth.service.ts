@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import { firstValueFrom } from 'rxjs';
 import { tap } from 'rxjs/operators';
+import { API_BASE_URL } from './api.token';
 
 export interface AuthResponse {
   access_token: string;
@@ -20,10 +21,17 @@ export interface UserPayload {
   name?: string;
 }
 
+export interface PasskeyCredential {
+  id: string;
+  credentialID: string;
+  transports: string[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private http = inject(HttpClient);
-  private apiUrl = 'http://localhost:3000/auth';
+  private apiBaseUrl = inject(API_BASE_URL);
+  private apiUrl = `${this.apiBaseUrl}/auth`;
   
   currentUser = signal<UserPayload | null>(null);
 
@@ -85,10 +93,13 @@ export class AuthService {
     );
   }
 
-  async loginWithPasskey(email: string) {
+  async loginWithPasskey(email?: string) {
+    const normalizedEmail = email?.trim();
+    const emailPayload = normalizedEmail ? { email: normalizedEmail } : {};
+
     // 1) Pegar opções
     const options = await firstValueFrom(
-      this.http.post<any>(`${this.apiUrl}/passkey/options`, { email, action: 'authenticate' })
+      this.http.post<any>(`${this.apiUrl}/passkey/options`, emailPayload)
     );
 
     // 2) Chamar biometria no browser
@@ -97,7 +108,7 @@ export class AuthService {
     // 3) Verificar e pegar JWT
     const verifyRes = await firstValueFrom(
       this.http.post<AuthResponse>(`${this.apiUrl}/passkey/verify`, {
-        email,
+        ...emailPayload,
         clientResponse: asseResp
       }).pipe(
         tap(res => this.saveToken(res))
@@ -107,25 +118,30 @@ export class AuthService {
     return verifyRes;
   }
 
-  async registerPasskey(email: string) {
-    // 1) Pegar opções (Happy path Registration)
+  async registerPasskey() {
+    // 1) Pegar opções (o backend usa o usuário do token)
     const options = await firstValueFrom(
-      this.http.post<any>(`${this.apiUrl}/passkey/options`, { email, action: 'register' })
+      this.http.post<any>(`${this.apiUrl}/passkey/register/options`, {})
     );
 
     // 2) Chamar biometria no browser
     const attResp = await startRegistration({ optionsJSON: options });
 
-    // 3) Verificar e pegar JWT
-    const verifyRes = await firstValueFrom(
-      this.http.post<AuthResponse>(`${this.apiUrl}/passkey/verify`, {
-        email,
+    // 3) Verificar e vincular a passkey à conta logada
+    return firstValueFrom(
+      this.http.post<{ verified: boolean }>(`${this.apiUrl}/passkey/register/verify`, {
         clientResponse: attResp
-      }).pipe(
-        tap(res => this.saveToken(res))
-      )
+      })
     );
+  }
 
-    return verifyRes;
+  listPasskeys() {
+    return firstValueFrom(this.http.get<PasskeyCredential[]>(`${this.apiUrl}/passkeys`));
+  }
+
+  deletePasskey(id: string) {
+    return firstValueFrom(
+      this.http.delete<{ deleted: boolean }>(`${this.apiUrl}/passkeys/${id}`)
+    );
   }
 }
