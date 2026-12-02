@@ -2,14 +2,19 @@ import { Component, inject, OnInit, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { WebhooksService, Webhook } from '../core/services/webhooks.service';
+import { ToastService } from '../core/services/toast.service';
 import { CodeEditorComponent, CodeTemplate } from '../ui/atoms/code-editor.component';
 import { WebhookRowComponent } from '../ui/molecules/webhook-row.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { SelectComponent, SelectOption } from '../ui/atoms/select.component';
 import { EmptyStateComponent } from '../ui/molecules/empty-state.component';
+import { ModalComponent } from '../ui/organisms/modal.component';
 import { LucideWebhook, LucidePlus } from '@lucide/angular';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+
+const DEFAULT_PAYLOAD =
+  '{\n  "event": "new_article",\n  "feed": "{{feed.name}}",\n  "article": {\n    "title": "{{item.title}}",\n    "url": "{{item.url}}",\n    "image": "{{item.imageUrl}}"\n  }\n}';
 
 @Component({
   selector: 'app-webhooks-config',
@@ -23,6 +28,7 @@ import { TranslatePipe } from '@ngx-translate/core';
     ButtonComponent,
     SelectComponent,
     EmptyStateComponent,
+    ModalComponent,
     LucideWebhook,
     LucidePlus,
     TranslatePipe,
@@ -32,20 +38,24 @@ import { TranslatePipe } from '@ngx-translate/core';
       <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
         <h2 class="text-heading-h2 font-medium text-text-primary flex items-center gap-2.5">
           <svg lucideWebhook class="w-5 h-5 text-icon-secondary"></svg>
-          <span>Webhooks Configuration</span>
+          <span>{{ 'WEBHOOKS.TITLE' | translate }}</span>
         </h2>
 
         @if (!showForm()) {
-          <app-button (click)="openForm()" variant="primary" size="md">
+          <app-button (click)="openCreateForm()" variant="primary" size="md">
             <svg lucidePlus class="w-4 h-4"></svg>
-            <span>Add Webhook</span>
+            <span>{{ 'WEBHOOKS.ADD' | translate }}</span>
           </app-button>
         }
       </div>
 
       <div class="flex flex-col gap-4">
         @if (webhooksService.error() && !showForm()) {
-          <app-alert tone="danger" [title]="'COMMON.ERROR_LOADING_WEBHOOKS' | translate" [description]="webhooksService.error()!">
+          <app-alert
+            tone="danger"
+            [title]="'COMMON.ERROR_LOADING_WEBHOOKS' | translate"
+            [description]="webhooksService.error()!"
+          >
             <div class="mt-3">
               <app-button (click)="webhooksService.loadWebhooks()" variant="secondary" size="sm">
                 {{ 'COMMON.RETRY' | translate }}
@@ -54,12 +64,12 @@ import { TranslatePipe } from '@ngx-translate/core';
           </app-alert>
         } @else if (webhooksService.webhooks().length === 0 && !showForm()) {
           <app-empty-state
-            title="No webhooks yet"
-            description="Configure external endpoints to receive real-time notifications on new articles."
+            [title]="'WEBHOOKS.EMPTY_TITLE' | translate"
+            [description]="'WEBHOOKS.EMPTY_DESC' | translate"
           >
             <div action>
-              <app-button (click)="openForm()" variant="secondary" size="md">
-                Add your first webhook
+              <app-button (click)="openCreateForm()" variant="secondary" size="md">
+                {{ 'WEBHOOKS.ADD_FIRST' | translate }}
               </app-button>
             </div>
           </app-empty-state>
@@ -72,21 +82,28 @@ import { TranslatePipe } from '@ngx-translate/core';
               <app-webhook-row
                 [webhook]="webhook"
                 (toggleActive)="toggleWebhook(webhook.id, $event)"
-                (delete)="deleteWebhook($event)"
+                (edit)="openEditForm($event)"
+                (delete)="confirmDeleteId.set($event)"
               ></app-webhook-row>
             }
           </div>
         }
 
-        <!-- Add Webhook Form -->
+        <!-- Add / Edit Webhook Form -->
         @if (showForm()) {
           <form
             [formGroup]="webhookForm"
             (ngSubmit)="saveWebhook()"
             class="flex flex-col gap-5 p-6 bg-bg-field border border-border-default rounded-xl"
           >
+            <h3 class="text-heading-h3 font-medium text-text-primary">
+              {{ editingId() ? ('WEBHOOKS.EDIT_TITLE' | translate) : ('WEBHOOKS.ADD' | translate) }}
+            </h3>
+
             <div class="flex flex-col gap-1.5">
-              <label for="webhook-url" class="text-label text-text-primary">Target URL</label>
+              <label for="webhook-url" class="text-label text-text-primary">
+                {{ 'WEBHOOKS.TARGET_URL' | translate }}
+              </label>
               <input
                 id="webhook-url"
                 type="url"
@@ -98,7 +115,9 @@ import { TranslatePipe } from '@ngx-translate/core';
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="flex flex-col gap-1.5">
-                <span id="webhook-trigger-type-label" class="text-label text-text-primary">Trigger Event</span>
+                <span id="webhook-trigger-type-label" class="text-label text-text-primary">
+                  {{ 'WEBHOOKS.TRIGGER_EVENT' | translate }}
+                </span>
                 <app-select
                   aria-labelledby="webhook-trigger-type-label"
                   [options]="triggerOptions"
@@ -109,7 +128,9 @@ import { TranslatePipe } from '@ngx-translate/core';
 
               @if (webhookForm.get('triggerType')?.value !== 'ALL') {
                 <div class="flex flex-col gap-1.5">
-                  <label for="webhook-trigger-value" class="text-label text-text-primary">Trigger Value</label>
+                  <label for="webhook-trigger-value" class="text-label text-text-primary">
+                    {{ 'WEBHOOKS.TRIGGER_VALUE' | translate }}
+                  </label>
                   <input
                     id="webhook-trigger-value"
                     type="text"
@@ -122,20 +143,29 @@ import { TranslatePipe } from '@ngx-translate/core';
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <label for="webhook-secret" class="text-label text-text-primary">Secret (Optional HMAC)</label>
+              <label for="webhook-secret" class="text-label text-text-primary">
+                {{ 'WEBHOOKS.SECRET_LABEL' | translate }}
+              </label>
               <input
                 id="webhook-secret"
                 type="text"
                 formControlName="secret"
-                placeholder="Leave blank to auto-generate"
+                [placeholder]="
+                  editingId()
+                    ? ('WEBHOOKS.SECRET_KEEP_PLACEHOLDER' | translate)
+                    : ('WEBHOOKS.SECRET_PLACEHOLDER' | translate)
+                "
                 class="w-full h-11 px-3.5 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring font-mono text-xs transition-colors"
               />
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <span id="webhook-payload-label" class="text-label text-text-primary">Payload Template (JSON)</span>
+              <span id="webhook-payload-label" class="text-label text-text-primary">
+                {{ 'WEBHOOKS.PAYLOAD_TEMPLATE' | translate }}
+              </span>
               <p ngNonBindable class="text-xs text-text-tertiary mb-1">
-                Available variables: <code>{{item.title}}</code>, <code>{{item.url}}</code>, <code>{{item.content}}</code>, <code>{{item.imageUrl}}</code>, <code>{{feed.name}}</code>
+                Available variables: <code>{{item.title}}</code>, <code>{{item.url}}</code>,
+                <code>{{item.content}}</code>, <code>{{item.imageUrl}}</code>, <code>{{feed.name}}</code>
               </p>
               <app-code-editor
                 aria-labelledby="webhook-payload-label"
@@ -154,7 +184,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 
             <div class="flex items-center justify-end gap-3 mt-2">
               <app-button (click)="closeForm()" variant="ghost" size="md">
-                Cancel
+                {{ 'COMMON.CANCEL' | translate }}
               </app-button>
               <app-button
                 (click)="saveWebhook()"
@@ -166,9 +196,9 @@ import { TranslatePipe } from '@ngx-translate/core';
                   <span
                     class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin mr-1.5"
                   ></span>
-                  Saving...
+                  {{ 'COMMON.SAVING' | translate }}
                 } @else {
-                  Save Webhook
+                  {{ editingId() ? ('COMMON.SAVE_CHANGES' | translate) : ('WEBHOOKS.SAVE' | translate) }}
                 }
               </app-button>
             </div>
@@ -176,13 +206,34 @@ import { TranslatePipe } from '@ngx-translate/core';
         }
       </div>
     </section>
+
+    <!-- Delete Confirmation Modal -->
+    <app-modal
+      [open]="confirmDeleteId() !== null"
+      [title]="'WEBHOOKS.DELETE_TITLE' | translate"
+      [subtitle]="'WEBHOOKS.DELETE_CONFIRM' | translate"
+      (close)="confirmDeleteId.set(null)"
+    >
+      <div footer class="flex items-center gap-3">
+        <app-button variant="ghost" size="md" (click)="confirmDeleteId.set(null)">
+          {{ 'COMMON.CANCEL' | translate }}
+        </app-button>
+        <app-button variant="danger" size="md" (click)="confirmDelete()">
+          {{ 'COMMON.DELETE' | translate }}
+        </app-button>
+      </div>
+    </app-modal>
   `,
 })
 export class WebhooksConfigComponent implements OnInit {
   webhooksService = inject(WebhooksService);
+  private toast = inject(ToastService, { optional: true });
+  private translate = inject(TranslateService);
   private fb = inject(FormBuilder);
 
   showForm = signal(false);
+  editingId = signal<string | null>(null);
+  confirmDeleteId = signal<string | null>(null);
   loading = signal(false);
   errorMessage = signal('');
 
@@ -199,8 +250,7 @@ export class WebhooksConfigComponent implements OnInit {
     { label: 'Specific Source/Feed', value: 'SOURCE' },
   ];
 
-  payloadCode =
-    '{\n  "event": "new_article",\n  "feed": "{{feed.name}}",\n  "article": {\n    "title": "{{item.title}}",\n    "url": "{{item.url}}",\n    "image": "{{item.imageUrl}}"\n  }\n}';
+  payloadCode = DEFAULT_PAYLOAD;
 
   webhookTemplates: CodeTemplate[] = [
     {
@@ -217,13 +267,30 @@ export class WebhooksConfigComponent implements OnInit {
     this.webhooksService.loadWebhooks();
   }
 
-  openForm() {
-    this.showForm.set(true);
+  openCreateForm() {
+    this.editingId.set(null);
+    this.webhookForm.reset({ url: '', secret: '', triggerType: 'ALL', triggerValue: '' });
+    this.payloadCode = DEFAULT_PAYLOAD;
     this.errorMessage.set('');
+    this.showForm.set(true);
+  }
+
+  openEditForm(webhook: Webhook) {
+    this.editingId.set(webhook.id);
+    this.webhookForm.reset({
+      url: webhook.url,
+      secret: '',
+      triggerType: webhook.triggerType,
+      triggerValue: webhook.triggerValue || '',
+    });
+    this.payloadCode = webhook.payloadTemplate || DEFAULT_PAYLOAD;
+    this.errorMessage.set('');
+    this.showForm.set(true);
   }
 
   closeForm() {
     this.showForm.set(false);
+    this.editingId.set(null);
     this.webhookForm.reset({ triggerType: 'ALL' });
   }
 
@@ -238,15 +305,28 @@ export class WebhooksConfigComponent implements OnInit {
     this.errorMessage.set('');
 
     const val = this.webhookForm.value;
+    const id = this.editingId();
 
     try {
-      await this.webhooksService.createWebhook({
-        url: val.url!,
-        secret: val.secret || undefined,
-        triggerType: val.triggerType as any,
-        triggerValue: val.triggerValue || undefined,
-        payloadTemplate: this.payloadCode,
-      });
+      if (id) {
+        await this.webhooksService.updateWebhook(id, {
+          url: val.url!,
+          ...(val.secret ? { secret: val.secret } : {}),
+          triggerType: val.triggerType as Webhook['triggerType'],
+          triggerValue: val.triggerType === 'ALL' ? null : val.triggerValue || null,
+          payloadTemplate: this.payloadCode,
+        });
+        this.toast?.success(this.t('WEBHOOKS.UPDATED', 'Webhook updated'));
+      } else {
+        await this.webhooksService.createWebhook({
+          url: val.url!,
+          secret: val.secret || undefined,
+          triggerType: val.triggerType as string,
+          triggerValue: val.triggerValue || undefined,
+          payloadTemplate: this.payloadCode,
+        });
+        this.toast?.success(this.t('WEBHOOKS.CREATED', 'Webhook created'));
+      }
 
       this.closeForm();
     } catch (err: any) {
@@ -264,9 +344,21 @@ export class WebhooksConfigComponent implements OnInit {
     }
   }
 
-  async deleteWebhook(id: string) {
-    if (confirm('Are you sure you want to delete this webhook?')) {
+  async confirmDelete() {
+    const id = this.confirmDeleteId();
+    if (!id) return;
+    this.confirmDeleteId.set(null);
+    try {
       await this.webhooksService.deleteWebhook(id);
+      this.toast?.info(this.t('WEBHOOKS.DELETED', 'Webhook removed'));
+    } catch (err) {
+      console.error(err);
+      this.toast?.error(this.t('WEBHOOKS.DELETE_ERROR', 'Could not delete webhook'));
     }
+  }
+
+  private t(key: string, fallback: string): string {
+    const res = this.translate.instant(key);
+    return !res || res === key ? fallback : res;
   }
 }

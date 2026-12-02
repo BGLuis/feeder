@@ -5,7 +5,7 @@ import { AuthService } from '../core/auth.service';
 import { FormsModule } from '@angular/forms';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 @Component({
   selector: 'app-register',
@@ -27,16 +27,18 @@ import { TranslatePipe } from '@ngx-translate/core';
           <div class="relative z-10">
             <div class="text-center mb-8">
               <h1 class="text-editorial-headline-l font-serif text-text-primary">
-                Create Account
+                {{ 'AUTH.REGISTER_TITLE' | translate }}
               </h1>
               <p class="text-body text-text-secondary mt-2">
-                Join the private aggregation platform.
+                {{ 'AUTH.REGISTER_SUBTITLE' | translate }}
               </p>
             </div>
 
             <form (ngSubmit)="onRegister()" class="space-y-5">
               <div class="space-y-1.5 text-left">
-                <label for="register-email" class="text-label text-text-primary block">Email</label>
+                <label for="register-email" class="text-label text-text-primary block">
+                  {{ 'AUTH.EMAIL' | translate }}
+                </label>
                 <input
                   id="register-email"
                   type="email"
@@ -49,7 +51,9 @@ import { TranslatePipe } from '@ngx-translate/core';
               </div>
 
               <div class="space-y-1.5 text-left">
-                <label for="register-password" class="text-label text-text-primary block">Password</label>
+                <label for="register-password" class="text-label text-text-primary block">
+                  {{ 'AUTH.PASSWORD' | translate }}
+                </label>
                 <input
                   id="register-password"
                   type="password"
@@ -78,13 +82,13 @@ import { TranslatePipe } from '@ngx-translate/core';
                       class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"
                     ></span>
                   }
-                  Sign Up
+                  {{ 'AUTH.SIGN_UP' | translate }}
                 </app-button>
               </div>
             </form>
 
             <p class="text-center text-body-sm text-text-secondary mt-8">
-              Already have an account?
+              {{ 'AUTH.HAVE_ACCOUNT' | translate }}
               <a
                 routerLink="/login"
                 class="text-text-accent hover:underline font-medium transition-colors ml-1"
@@ -100,6 +104,7 @@ import { TranslatePipe } from '@ngx-translate/core';
 export class RegisterComponent {
   private authService = inject(AuthService);
   private router = inject(Router);
+  private translate = inject(TranslateService);
 
   email = signal('');
   password = signal('');
@@ -112,10 +117,17 @@ export class RegisterComponent {
     try {
       await this.authService.register(this.email(), this.password());
       this.router.navigate(['/']);
-    } catch (err) {
-      this.errorMessage.set('Failed to create account. Email might be in use.');
+    } catch {
+      this.errorMessage.set(
+        this.t('AUTH.REGISTER_FAILED', 'Failed to create account. Email might be in use.'),
+      );
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private t(key: string, fallback: string): string {
+    const res = this.translate.instant(key);
+    return !res || res === key ? fallback : res;
   }
 }

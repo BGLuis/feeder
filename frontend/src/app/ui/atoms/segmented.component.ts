@@ -1,4 +1,14 @@
 import { Component, input, model } from '@angular/core';
+import {
+  LucideRows3,
+  LucideLayoutList,
+  LucideNewspaper,
+  LucideList,
+  LucideSparkles,
+  LucideSun,
+  LucideMoon,
+  LucideMonitor,
+} from '@lucide/angular';
 
 export interface SegmentOption {
   label?: string;
@@ -10,6 +20,16 @@ export interface SegmentOption {
 @Component({
   selector: 'app-segmented',
   standalone: true,
+  imports: [
+    LucideRows3,
+    LucideLayoutList,
+    LucideNewspaper,
+    LucideList,
+    LucideSparkles,
+    LucideSun,
+    LucideMoon,
+    LucideMonitor,
+  ],
   template: `
     <div
       class="inline-flex items-center rounded-lg bg-bg-muted p-0.5 border border-border-subtle"
@@ -21,7 +41,7 @@ export interface SegmentOption {
           type="button"
           (click)="value.set(opt.value)"
           [attr.aria-pressed]="value() === opt.value"
-          [attr.aria-label]="opt.ariaLabel || opt.label"
+          [attr.aria-label]="opt.ariaLabel || opt.label || opt.icon"
           class="relative flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all select-none focus-visible:outline-none focus-visible:shadow-focus-ring"
           [class]="
             value() === opt.value
@@ -29,6 +49,34 @@ export interface SegmentOption {
               : 'text-text-secondary hover:text-text-primary'
           "
         >
+          @if (opt.icon) {
+            @switch (opt.icon) {
+              @case ('rows-3') {
+                <svg lucideRows3 class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('layout-list') {
+                <svg lucideLayoutList class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('newspaper') {
+                <svg lucideNewspaper class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('list') {
+                <svg lucideList class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('sparkles') {
+                <svg lucideSparkles class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('sun') {
+                <svg lucideSun class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('moon') {
+                <svg lucideMoon class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+              @case ('monitor') {
+                <svg lucideMonitor class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+              }
+            }
+          }
           @if (opt.label) {
             <span>{{ opt.label }}</span>
           }

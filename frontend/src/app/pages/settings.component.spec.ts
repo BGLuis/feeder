@@ -1,11 +1,14 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideTranslateService } from '@ngx-translate/core';
+import { provideTranslateService, TranslateService } from '@ngx-translate/core';
+import enJson from '../../../public/i18n/en.json';
 import { SettingsComponent } from './settings.component';
 import { AuthService } from '../core/auth.service';
 import { ThemeService } from '../core/theme.service';
+import { IntelligenceService } from '../core/services/intelligence.service';
 
 describe('SettingsComponent', () => {
   let mockStorage: Record<string, string> = {};
@@ -65,11 +68,29 @@ describe('SettingsComponent', () => {
           provide: ThemeService,
           useValue: {
             isDarkMode: () => false,
+            themeMode: signal('system'),
+            openInNewTab: signal(true),
+            autoSummarize: signal(true),
+            hideClickbait: signal(false),
+            setThemeMode: vi.fn(),
+            setOpenInNewTab: vi.fn(),
+            setAutoSummarize: vi.fn(),
+            setHideClickbait: vi.fn(),
             toggleTheme: () => {},
+          },
+        },
+        {
+          provide: IntelligenceService,
+          useValue: {
+            getModelStatus: vi.fn().mockResolvedValue({ relevantCount: 6, clickbaitCount: 2, isActive: true }),
+            resetModel: vi.fn().mockResolvedValue({ reset: true }),
           },
         },
       ],
     }).compileComponents();
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', enJson);
+    translate.use('en');
   });
 
   it('renders settings page and saves profile', async () => {
@@ -132,5 +153,21 @@ describe('SettingsComponent', () => {
     expect(fixture.componentInstance.passkeys()).toEqual([]);
     expect(fixture.nativeElement.textContent).toContain('Not configured');
     expect(fixture.nativeElement.textContent).toContain('Passkey removed successfully.');
+  });
+
+  it('renders Avatar, System/Light/Dark selector, Open in new tab toggle, and ML Personalization card', async () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('app-avatar')).toBeTruthy();
+    expect(el.textContent).toContain('System');
+    expect(el.textContent).toContain('Light');
+    expect(el.textContent).toContain('Dark');
+    expect(el.textContent).toContain('Open articles in a new tab');
+    expect(el.textContent).toContain('Personalization & On-device ML');
+    expect(el.textContent).toContain('Reset taste model');
   });
 });

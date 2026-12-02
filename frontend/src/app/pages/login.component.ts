@@ -6,7 +6,7 @@ import { AuthService } from '../core/auth.service';
 import { FormsModule } from '@angular/forms';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
-import { TranslatePipe } from '@ngx-translate/core';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
 @Component({
   selector: 'app-login',
@@ -32,13 +32,15 @@ import { TranslatePipe } from '@ngx-translate/core';
                 Feeder
               </h1>
               <p class="text-body text-text-secondary mt-2">
-                Welcome back. Enter your details.
+                {{ 'AUTH.LOGIN_SUBTITLE' | translate }}
               </p>
             </div>
 
             <form (ngSubmit)="onLogin()" class="space-y-5">
               <div class="space-y-1.5 text-left">
-                <label for="login-email" class="text-label text-text-primary block">Email</label>
+                <label for="login-email" class="text-label text-text-primary block">
+                  {{ 'AUTH.EMAIL' | translate }}
+                </label>
                 <input
                   id="login-email"
                   type="email"
@@ -51,7 +53,9 @@ import { TranslatePipe } from '@ngx-translate/core';
               </div>
 
               <div class="space-y-1.5 text-left">
-                <label for="login-password" class="text-label text-text-primary block">Password</label>
+                <label for="login-password" class="text-label text-text-primary block">
+                  {{ 'AUTH.PASSWORD' | translate }}
+                </label>
                 <input
                   id="login-password"
                   type="password"
@@ -80,14 +84,16 @@ import { TranslatePipe } from '@ngx-translate/core';
                       class="inline-block w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"
                     ></span>
                   }
-                  Sign In
+                  {{ 'AUTH.SIGN_IN' | translate }}
                 </app-button>
               </div>
             </form>
 
             <div class="my-6 flex items-center gap-4">
               <div class="h-px bg-border-subtle flex-1"></div>
-              <span class="text-overline uppercase text-text-tertiary font-semibold">Or continue with</span>
+              <span class="text-overline uppercase text-text-tertiary font-semibold">
+                {{ 'AUTH.OR_CONTINUE_WITH' | translate }}
+              </span>
               <div class="h-px bg-border-subtle flex-1"></div>
             </div>
 
@@ -99,11 +105,11 @@ import { TranslatePipe } from '@ngx-translate/core';
               customClass="w-full"
             >
               <svg lucideFingerprint class="w-5 h-5 text-icon-secondary"></svg>
-              <span>Passkey</span>
+              <span>{{ 'AUTH.PASSKEY' | translate }}</span>
             </app-button>
 
             <p class="text-center text-body-sm text-text-secondary mt-8">
-              Don't have an account?
+              {{ 'AUTH.NO_ACCOUNT' | translate }}
               <a
                 routerLink="/register"
                 class="text-text-accent hover:underline font-medium transition-colors ml-1"
@@ -120,6 +126,7 @@ export class LoginComponent {
   private authService = inject(AuthService);
   private router = inject(Router);
   private route = inject(ActivatedRoute);
+  private translate = inject(TranslateService);
 
   email = signal('');
   password = signal('');
@@ -137,8 +144,10 @@ export class LoginComponent {
     try {
       await this.authService.login(this.email(), this.password());
       this.navigateAfterLogin();
-    } catch (err) {
-      this.errorMessage.set('Invalid credentials. Please try again.');
+    } catch {
+      this.errorMessage.set(
+        this.t('AUTH.INVALID_CREDENTIALS', 'Invalid credentials. Please try again.'),
+      );
     } finally {
       this.loading.set(false);
     }
@@ -151,10 +160,15 @@ export class LoginComponent {
       const email = this.email().trim() || undefined;
       await this.authService.loginWithPasskey(email);
       this.navigateAfterLogin();
-    } catch (err) {
-      this.errorMessage.set('Passkey authentication failed.');
+    } catch {
+      this.errorMessage.set(this.t('AUTH.PASSKEY_FAILED', 'Passkey authentication failed.'));
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private t(key: string, fallback: string): string {
+    const res = this.translate.instant(key);
+    return !res || res === key ? fallback : res;
   }
 }

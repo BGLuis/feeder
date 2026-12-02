@@ -1,9 +1,10 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ReaderComponent } from './reader.component';
 import { provideRouter } from '@angular/router';
-import { provideTranslateService } from '@ngx-translate/core';
+import { provideTranslateService, TranslateService } from '@ngx-translate/core';
 import { FeedsService } from '../core/services/feeds.service';
 import { ToastService } from '../core/services/toast.service';
+import enJson from '../../../public/i18n/en.json';
 
 describe('ReaderComponent', () => {
   let component: ReaderComponent;
@@ -34,6 +35,9 @@ describe('ReaderComponent', () => {
 
     feedsServiceSpy = {
       getTags: vi.fn().mockResolvedValue(['tech', 'news']),
+      markRead: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: true, isSaved: false, feedback: null }),
+      toggleSaved: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: false, isSaved: true, feedback: null }),
+      sendFeedback: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: false, isSaved: false, feedback: 'RELEVANT' }),
       getArticles: vi.fn().mockResolvedValue({
         data: [
           {
@@ -52,6 +56,7 @@ describe('ReaderComponent', () => {
     toastSpy = {
       error: vi.fn(),
       success: vi.fn(),
+      info: vi.fn(),
     };
 
     await TestBed.configureTestingModule({
@@ -63,6 +68,10 @@ describe('ReaderComponent', () => {
         { provide: ToastService, useValue: toastSpy },
       ],
     }).compileComponents();
+
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', enJson);
+    translate.use('en');
 
     fixture = TestBed.createComponent(ReaderComponent);
     component = fixture.componentInstance;
@@ -174,5 +183,47 @@ describe('ReaderComponent', () => {
     // First response must be dropped because it is stale
     expect(component.articles().length).toBe(1);
     expect(component.articles()[0].id).toBe('second-query-article');
+  });
+
+  it('renders For You tab, Group similar toggle, Digest card, and Notice card (no item list)', async () => {
+    feedsServiceSpy.getArticles = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: 'dig-1',
+          kind: 'DIGEST',
+          title: 'Daily · 2 new items',
+          url: 'https://example.com',
+          publishedAt: new Date().toISOString(),
+          source: { id: 's1', name: 'Daily' },
+          batchItems: [
+            { title: 'Batch A', url: 'https://example.com/a' },
+            { title: 'Batch B', url: 'https://example.com/b' },
+          ],
+        },
+        {
+          id: 'not-1',
+          kind: 'NOTICE',
+          title: 'New updates detected on Changelog',
+          url: 'https://changelog.example.com',
+          publishedAt: new Date().toISOString(),
+          source: { id: 's2', name: 'Changelog' },
+        },
+      ],
+      total: 2,
+      page: 1,
+      totalPages: 1,
+    });
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('For You');
+    expect(text).toContain('Group similar');
+    expect(text).toContain('Trending');
+    expect(fixture.nativeElement.querySelector('app-digest-batch-card')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-update-notice-card')).toBeTruthy();
+    expect(text).toContain('Notice only · no items parsed');
   });
 });

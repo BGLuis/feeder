@@ -8,8 +8,12 @@ import { EmptyStateComponent } from './empty-state.component';
 import { SkeletonComponent } from './skeleton.component';
 import { SubscriptionRowComponent } from './subscription-row.component';
 import { WebhookRowComponent } from './webhook-row.component';
+import { DigestBatchCardComponent } from './digest-batch-card.component';
+import { UpdateNoticeCardComponent } from './update-notice-card.component';
+import { NotificationDrawerComponent } from './notification-drawer.component';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService, TranslateService } from '@ngx-translate/core';
+import enJson from '../../../../public/i18n/en.json';
 
 @Component({
   imports: [
@@ -21,6 +25,9 @@ import { provideTranslateService, TranslateService } from '@ngx-translate/core';
     SkeletonComponent,
     SubscriptionRowComponent,
     WebhookRowComponent,
+    DigestBatchCardComponent,
+    UpdateNoticeCardComponent,
+    NotificationDrawerComponent,
   ],
   template: `
     <app-article-card
@@ -29,6 +36,9 @@ import { provideTranslateService, TranslateService } from '@ngx-translate/core';
       [isRead]="cardRead()"
       (markRead)="onMarkRead($event)"
       (toggleSave)="onToggleSave($event)"
+      (feedbackChange)="feedbackEvents.push($event)"
+      (watchDiff)="watchDiffEvents.push($event)"
+      (openCluster)="clusterEvents.push($event)"
     />
     <app-alert tone="danger" title="Error" description="Something went wrong" [dismissible]="true" (dismiss)="alertDismissed = true" />
     <app-stat-card label="Active Subscriptions" [value]="42" delta="+12%" link="/discover" linkText="Add feed" />
@@ -36,7 +46,15 @@ import { provideTranslateService, TranslateService } from '@ngx-translate/core';
     <app-empty-state title="No articles found" description="Nothing here yet" />
     <app-skeleton variant="article" />
     <app-subscription-row [feed]="mockFeed" (refresh)="feedRefreshed = true" />
-    <app-webhook-row [webhook]="mockWebhook" (toggleActive)="webhookToggled = $event" />
+    <app-webhook-row [webhook]="mockWebhook" (toggleActive)="webhookToggled = $event" (edit)="webhookEdited = $event" />
+    <app-digest-batch-card [article]="mockDigest" (viewAll)="digestOpened = $event" />
+    <app-update-notice-card [article]="mockNotice" (openSource)="noticeOpened = $event" />
+    <app-notification-drawer
+      [open]="drawerOpen()"
+      [notifications]="mockNotifications"
+      [unreadCount]="1"
+      (markAllRead)="allNotifRead = true"
+    />
   `,
 })
 class TestHostComponent {
@@ -59,11 +77,55 @@ class TestHostComponent {
     url: 'https://hooks.example.com/receive',
     isActive: true,
     triggerType: 'ALL',
+    lastDeliveryAt: new Date().toISOString(),
+    lastStatusCode: 200,
   };
+  mockDigest: any = {
+    id: 'dig-1',
+    kind: 'DIGEST',
+    title: 'Daily Tech · 3 new items',
+    url: 'https://tech.example.com',
+    publishedAt: new Date().toISOString(),
+    source: { id: 's1', name: 'Daily Tech' },
+    batchItems: [
+      { title: 'Item One', url: 'https://tech.example.com/1' },
+      { title: 'Item Two', url: 'https://tech.example.com/2' },
+      { title: 'Item Three', url: 'https://tech.example.com/3' },
+    ],
+  };
+  mockNotice: any = {
+    id: 'not-1',
+    kind: 'NOTICE',
+    title: 'New updates detected on Changelog',
+    url: 'https://changelog.example.com',
+    publishedAt: new Date().toISOString(),
+    source: { id: 's2', name: 'Changelog' },
+    batchItems: [{ title: 'Should never render', url: 'https://should.not.render' }],
+  };
+  mockNotifications: any[] = [
+    {
+      id: 'n1',
+      kind: 'RULE',
+      title: 'CVE alert matched',
+      body: 'Found match in title',
+      url: 'https://example.com/cve',
+      sourceName: 'Security Feed',
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    },
+  ];
+  drawerOpen = signal(false);
+  digestOpened: any = null;
+  noticeOpened: any = null;
+  webhookEdited: any = null;
+  allNotifRead = false;
   cardDensity = signal<'compact' | 'comfortable' | 'magazine'>('comfortable');
   cardRead = signal(false);
   readEvents: any[] = [];
   savedEvents: any[] = [];
+  feedbackEvents: any[] = [];
+  watchDiffEvents: any[] = [];
+  clusterEvents: string[] = [];
   alertDismissed = false;
   feedRefreshed = false;
   webhookToggled = false;
@@ -79,8 +141,11 @@ class TestHostComponent {
 describe('molecules', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      providers: [provideRouter([]), provideTranslateService({ lang: 'pt' })],
+      providers: [provideRouter([]), provideTranslateService({ lang: 'en' })],
     }).compileComponents();
+    const translate = TestBed.inject(TranslateService);
+    translate.setTranslation('en', enJson);
+    translate.use('en');
   });
 
   it('article-card renders its relative time with Intl.RelativeTimeFormat in the current language (pt)', () => {
@@ -201,5 +266,78 @@ describe('molecules', () => {
     toggle.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.webhookToggled).toBe(false);
+    expect(row.textContent).toContain('HTTP 200');
+
+    const editBtn = row.querySelector('button[title="Edit"]') as HTMLButtonElement;
+    expect(editBtn).toBeTruthy();
+    editBtn.click();
+    expect(fixture.componentInstance.webhookEdited?.id).toBe(10);
+  });
+
+  it('digest-batch-card renders preview chips and View all N items', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('app-digest-batch-card') as HTMLElement;
+    expect(card.textContent).toContain('Batch digest');
+    expect(card.textContent).toContain('Item One');
+    expect(card.textContent).toContain('View all 3 items');
+  });
+
+  it('update-notice-card shows notice only and renders NO item list', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('app-update-notice-card') as HTMLElement;
+    expect(card.textContent).toContain('Notice only · no items parsed');
+    expect(card.textContent).toContain('Open source');
+    expect(card.textContent).not.toContain('Should never render');
+  });
+
+  it('article-card renders reading time, summary, cluster chip, YAKE/NER tags, and emits feedback/watchDiff', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.componentInstance.mockArticle = {
+      ...fixture.componentInstance.mockArticle,
+      extractiveSummary: ['Sentence one.', 'Sentence two.'],
+      clusterId: 'cl-1',
+      clusterCount: 4,
+      autoTags: ['rust', 'compiler'],
+      entities: [{ text: 'Mozilla', label: 'ORG' }],
+    } as any;
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('app-article-card') as HTMLElement;
+    expect(card.textContent).toContain('1 min read');
+    expect(card.textContent).toContain('Read full post');
+    expect(card.textContent).toContain('Extractive Summary (TextRank)');
+    expect(card.textContent).toContain('Clustered (+3 sources)');
+    expect(card.textContent).toContain('#rust');
+    expect(card.textContent).toContain('Mozilla');
+
+    const buttons = Array.from(card.querySelectorAll('button')) as HTMLButtonElement[];
+    buttons.find((b) => b.textContent?.includes('Clustered'))?.click();
+    buttons.find((b) => b.textContent?.includes('Relevant'))?.click();
+    buttons.find((b) => b.textContent?.includes('Watch diff'))?.click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.clusterEvents).toEqual(['cl-1']);
+    expect(fixture.componentInstance.feedbackEvents[0]?.feedback).toBe('RELEVANT');
+    expect(fixture.componentInstance.watchDiffEvents.length).toBe(1);
+  });
+
+  it('notification-drawer renders notifications and emits markAllRead', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.componentInstance.drawerOpen.set(true);
+    fixture.detectChanges();
+
+    const drawer = fixture.nativeElement.querySelector('app-notification-drawer') as HTMLElement;
+    expect(drawer.textContent).toContain('Notifications');
+    expect(drawer.textContent).toContain('CVE alert matched');
+    const markAllBtn = Array.from(drawer.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mark all read'),
+    ) as HTMLButtonElement;
+    expect(markAllBtn).toBeTruthy();
+    markAllBtn.click();
+    expect(fixture.componentInstance.allNotifRead).toBe(true);
   });
 });

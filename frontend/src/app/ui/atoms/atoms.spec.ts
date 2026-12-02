@@ -56,8 +56,8 @@ class HostComponent {
   inputValue = signal('initial');
   inputInvalid = signal(false);
   segmentOptions = [
-    { label: 'All', value: 'all' },
-    { label: 'Unread', value: 'unread' },
+    { label: 'All', value: 'all', icon: 'list' },
+    { label: 'Unread', value: 'unread', icon: 'sparkles' },
   ];
   selectedSegment = signal('all');
   searchText = signal('');
@@ -123,10 +123,12 @@ describe('atoms', () => {
     expect(badge.querySelector('span.rounded-full.h-1\\.5')).toBeTruthy();
   });
 
-  it('segmented updates value on option click', () => {
+  it('segmented updates value on option click and renders option icons', () => {
     const fixture = setup();
     const buttons = fixture.nativeElement.querySelectorAll('app-segmented button');
     expect(buttons.length).toBe(2);
+    expect(buttons[0].querySelector('svg')).toBeTruthy();
+    expect(buttons[1].querySelector('svg')).toBeTruthy();
     expect(fixture.componentInstance.selectedSegment()).toBe('all');
     (buttons[1] as HTMLButtonElement).click();
     fixture.detectChanges();

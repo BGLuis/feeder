@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, computed, inject, input } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import {
   LucideLayoutDashboard,
@@ -7,6 +7,7 @@ import {
   LucideSettings,
 } from '@lucide/angular';
 import { TranslatePipe } from '@ngx-translate/core';
+import { FeedsService } from '../../core/services/feeds.service';
 
 @Component({
   selector: 'app-bottom-nav',
@@ -37,9 +38,18 @@ import { TranslatePipe } from '@ngx-translate/core';
       <a
         routerLink="/reader"
         routerLinkActive="text-text-primary font-medium"
-        class="press flex flex-col items-center justify-center flex-1 h-full py-1 text-text-tertiary hover:text-text-secondary transition-colors"
+        class="press relative flex flex-col items-center justify-center flex-1 h-full py-1 text-text-tertiary hover:text-text-secondary transition-colors"
       >
-        <svg lucideNewspaper class="w-5 h-5 mb-0.5"></svg>
+        <div class="relative">
+          <svg lucideNewspaper class="w-5 h-5 mb-0.5"></svg>
+          @if (effectiveUnread() > 0) {
+            <span
+              class="absolute -top-1 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-bg-accent px-1 text-[9px] font-semibold text-white leading-none"
+            >
+              {{ effectiveUnread() > 99 ? '99+' : effectiveUnread() }}
+            </span>
+          }
+        </div>
         <span class="text-[10px] tracking-tight leading-none">{{ 'NAV.TIMELINE' | translate }}</span>
       </a>
 
@@ -63,4 +73,13 @@ import { TranslatePipe } from '@ngx-translate/core';
     </nav>
   `,
 })
-export class BottomNavComponent {}
+export class BottomNavComponent {
+  private feedsService = inject(FeedsService, { optional: true });
+  unreadCount = input<number | undefined>(undefined);
+
+  effectiveUnread = computed(() => {
+    const explicit = this.unreadCount();
+    if (explicit !== undefined) return explicit;
+    return this.feedsService?.stats?.()?.unreadCount ?? 0;
+  });
+}

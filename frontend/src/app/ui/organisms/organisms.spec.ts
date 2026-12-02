@@ -7,7 +7,12 @@ import { ToastHostComponent } from './toast-host.component';
 import { ToastService } from '../../core/services/toast.service';
 import { AuthService } from '../../core/auth.service';
 import { ThemeService } from '../../core/theme.service';
+import { FeedsService } from '../../core/services/feeds.service';
+import { WatchlistService } from '../../core/services/watchlist.service';
+import { AlertsService } from '../../core/services/alerts.service';
+import { signal } from '@angular/core';
 import { provideTranslateService, TranslateService } from '@ngx-translate/core';
+import enJson from '../../../../public/i18n/en.json';
 
 @Component({
   imports: [SidebarComponent, ModalComponent, ToastHostComponent],
@@ -69,19 +74,36 @@ describe('organisms', () => {
             toggleTheme: () => {},
           },
         },
+        {
+          provide: FeedsService,
+          useValue: {
+            stats: signal({ unreadCount: 7, savedCount: 1, sourcesCount: 2, tagsCount: 1, perTagCounts: [] }),
+            customFeeds: signal([{ id: 'cf-1', name: 'AI Digest' }]),
+            unreadNotificationsCount: signal(2),
+            getStats: () => Promise.resolve(null),
+            getCustomFeeds: () => Promise.resolve([]),
+            getNotifications: () => Promise.resolve({ data: [], unreadCount: 2, total: 2 }),
+          },
+        },
+        {
+          provide: WatchlistService,
+          useValue: {
+            unseenCount: signal(3),
+            getMonitors: () => Promise.resolve([]),
+          },
+        },
+        {
+          provide: AlertsService,
+          useValue: {
+            activeRulesCount: signal(4),
+            getRules: () => Promise.resolve([]),
+          },
+        },
       ],
     }).compileComponents();
     toastService = TestBed.inject(ToastService);
     const translate = TestBed.inject(TranslateService);
-    translate.setTranslation('en', {
-      NAV: {
-        ADMIN: 'System Admin',
-        DASHBOARD: 'Overview',
-        TIMELINE: 'Timeline',
-        DISCOVER: 'Add feed',
-        SETTINGS: 'Settings',
-      },
-    });
+    translate.setTranslation('en', enJson);
     translate.use('en');
   });
 
@@ -105,6 +127,11 @@ describe('organisms', () => {
     expect(aside.textContent).toContain('System Admin');
     expect(aside.textContent).toContain('Read');
     expect(aside.textContent).toContain('System');
+    expect(aside.textContent).toContain('Add source');
+    expect(aside.textContent).toContain('Watchlist');
+    expect(aside.textContent).toContain('Alerts');
+    expect(aside.textContent).toContain('My feeds');
+    expect(aside.textContent).toContain('AI Digest');
   });
 
   it('modal renders title and closes on button click', () => {
@@ -146,7 +173,7 @@ describe('organisms', () => {
     expect(links.length).toBe(4);
     expect(bottomNav.textContent).toContain('Overview');
     expect(bottomNav.textContent).toContain('Timeline');
-    expect(bottomNav.textContent).toContain('Add feed');
+    expect(bottomNav.textContent).toContain('Add source');
     expect(bottomNav.textContent).toContain('Settings');
   });
 });
