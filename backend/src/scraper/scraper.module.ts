@@ -1,12 +1,12 @@
-import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
-import { ScraperProcessor } from './scraper.processor';
-
+import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AlertsModule } from '../alerts/alerts.module';
 import { Article } from '../feeds/entities/article.entity';
 import { Source } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
 import { Webhook } from '../webhooks/entities/webhook.entity';
+import { ScraperProcessor } from './scraper.processor';
 
 @Module({
   imports: [
@@ -17,6 +17,10 @@ import { Webhook } from '../webhooks/entities/webhook.entity';
     BullModule.registerQueue({
       name: 'webhooks',
     }),
+    BullModule.registerQueue({
+      name: 'intelligence',
+    }),
+    AlertsModule,
   ],
   controllers: [],
   providers: [ScraperProcessor],

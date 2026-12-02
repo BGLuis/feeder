@@ -37,4 +37,13 @@ export class Webhook {
 
   @Column('text', { nullable: true })
   payloadTemplate: string;
+
+  @Column({ type: 'datetime', nullable: true })
+  lastDeliveryAt: Date | null;
+
+  @Column({ type: 'int', nullable: true })
+  lastStatusCode: number | null;
+
+  @Column({ type: 'text', nullable: true })
+  lastError: string | null;
 }
