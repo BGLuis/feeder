@@ -14,6 +14,6 @@
 		"@commitlint/config-conventional": "^21.2.0",
 		"@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
 		"lefthook": "^2.1.10",
-		"secretlint": "^13.0.2"
+		"secretlint": "^14.1.0"
 	}
 }
