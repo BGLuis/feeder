@@ -19,7 +19,8 @@ export const routes: Routes = [
     children: [
       {
         path: '',
-        loadComponent: () => import('./pages/dashboard.component').then((m) => m.DashboardComponent),
+        loadComponent: () =>
+          import('./pages/dashboard.component').then((m) => m.DashboardComponent),
       },
       {
         path: 'discover',
@@ -28,6 +29,25 @@ export const routes: Routes = [
       {
         path: 'reader',
         loadComponent: () => import('./pages/reader.component').then((m) => m.ReaderComponent),
+      },
+      {
+        path: 'feeds',
+        redirectTo: 'feeds/new',
+        pathMatch: 'full',
+      },
+      {
+        path: 'feeds/:id',
+        loadComponent: () =>
+          import('./pages/custom-feed.component').then((m) => m.CustomFeedComponent),
+      },
+      {
+        path: 'watchlist',
+        loadComponent: () =>
+          import('./pages/watchlist.component').then((m) => m.WatchlistComponent),
+      },
+      {
+        path: 'alerts',
+        loadComponent: () => import('./pages/alerts.component').then((m) => m.AlertsComponent),
       },
       {
         path: 'admin',
