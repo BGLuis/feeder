@@ -41,7 +41,7 @@ import enJson from '../../../../public/i18n/en.json';
       (openCluster)="clusterEvents.push($event)"
     />
     <app-alert tone="danger" title="Error" description="Something went wrong" [dismissible]="true" (dismiss)="alertDismissed = true" />
-    <app-stat-card label="Active Subscriptions" [value]="42" delta="+12%" link="/discover" linkText="Add feed" />
+    <app-stat-card label="Active Subscriptions" [value]="42" delta="+12%" icon="rss" emphasis="highlight" link="/discover" linkText="Add feed" />
     <app-setting-row title="Private Feed" description="Hide from public" />
     <app-empty-state title="No articles found" description="Nothing here yet" />
     <app-skeleton variant="article" />
@@ -339,5 +339,14 @@ describe('molecules', () => {
     expect(markAllBtn).toBeTruthy();
     markAllBtn.click();
     expect(fixture.componentInstance.allNotifRead).toBe(true);
+  });
+
+  it('stat-card supports inverse highlight emphasis and Lucide icon', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.detectChanges();
+
+    const statCard = fixture.nativeElement.querySelector('app-stat-card > div') as HTMLElement;
+    expect(statCard.classList.contains('bg-bg-inverse')).toBe(true);
+    expect(statCard.querySelector('svg[lucideRss]')).toBeTruthy();
   });
 });

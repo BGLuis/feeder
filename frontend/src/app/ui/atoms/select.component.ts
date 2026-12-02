@@ -16,8 +16,7 @@ export interface SelectOption {
       <select
         [(ngModel)]="value"
         [disabled]="disabled()"
-        class="w-full appearance-none rounded-lg border border-border-default bg-bg-field px-3 py-2 pr-9 text-sm text-text-primary transition-colors focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
-        [class]="size() === 'lg' ? 'h-12 text-base' : 'h-10 text-sm'"
+        [class]="selectClasses()"
       >
         @if (placeholder()) {
           <option value="" disabled selected>{{ placeholder() }}</option>
@@ -39,4 +38,9 @@ export class SelectComponent {
   placeholder = input<string>('');
   disabled = input<boolean>(false);
   size = input<'md' | 'lg'>('md');
+
+  selectClasses() {
+    const sizeCls = this.size() === 'lg' ? 'h-12 text-base' : 'h-10 text-sm';
+    return `w-full appearance-none rounded-lg border border-border-default bg-bg-field px-3 py-2 pr-9 ${sizeCls} text-text-primary transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
+  }
 }

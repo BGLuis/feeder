@@ -1,9 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthLayoutComponent } from '../ui/templates/auth-layout.component';
+import { LucideRss } from '@lucide/angular';
 import { AuthService } from '../core/auth.service';
 import { FormsModule } from '@angular/forms';
 import { ButtonComponent } from '../ui/atoms/button.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 
@@ -12,9 +14,11 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
   standalone: true,
   imports: [
     AuthLayoutComponent,
+    LucideRss,
     FormsModule,
     RouterLink,
     ButtonComponent,
+    InputComponent,
     AlertComponent,
     TranslatePipe,
   ],
@@ -26,6 +30,12 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
         >
           <div class="relative z-10">
             <div class="text-center mb-8">
+              <div
+                class="w-11 h-11 rounded-2xl bg-bg-inverse text-text-inverse flex items-center justify-center mx-auto mb-4 shadow-elevation-1"
+                aria-hidden="true"
+              >
+                <svg lucideRss class="w-5 h-5"></svg>
+              </div>
               <h1 class="text-editorial-headline-l font-serif text-text-primary">
                 {{ 'AUTH.REGISTER_TITLE' | translate }}
               </h1>
@@ -35,34 +45,34 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
             </div>
 
             <form (ngSubmit)="onRegister()" class="space-y-5">
-              <div class="space-y-1.5 text-left">
-                <label for="register-email" class="text-label text-text-primary block">
-                  {{ 'AUTH.EMAIL' | translate }}
-                </label>
-                <input
-                  id="register-email"
+              <div class="text-left">
+                <app-input
+                  inputId="register-email"
                   type="email"
                   name="email"
+                  size="lg"
+                  leadingIcon="mail"
+                  autocomplete="email"
                   placeholder="name@example.com"
+                  [label]="'AUTH.EMAIL' | translate"
                   [ngModel]="email()"
                   (ngModelChange)="email.set($event)"
-                  class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-sm"
-                />
+                ></app-input>
               </div>
 
-              <div class="space-y-1.5 text-left">
-                <label for="register-password" class="text-label text-text-primary block">
-                  {{ 'AUTH.PASSWORD' | translate }}
-                </label>
-                <input
-                  id="register-password"
+              <div class="text-left">
+                <app-input
+                  inputId="register-password"
                   type="password"
                   name="password"
+                  size="lg"
+                  leadingIcon="lock"
+                  autocomplete="new-password"
                   placeholder="••••••••"
+                  [label]="'AUTH.PASSWORD' | translate"
                   [ngModel]="password()"
                   (ngModelChange)="password.set($event)"
-                  class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-sm"
-                />
+                ></app-input>
               </div>
 
               @if (errorMessage()) {

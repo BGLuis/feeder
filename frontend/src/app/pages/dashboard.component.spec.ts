@@ -105,7 +105,7 @@ describe('DashboardComponent', () => {
     expect(component.error()).toBeNull();
   });
 
-  it('renders 4 stat cards, trending burst strip, and New custom feed button', async () => {
+  it('renders 4 stat cards and trending burst strip without New custom feed button', async () => {
     fixture.detectChanges();
     await fixture.whenStable();
     await new Promise((r) => setTimeout(r, 0));
@@ -117,6 +117,30 @@ describe('DashboardComponent', () => {
     expect(compiled.textContent).toContain('Saved for Later');
     expect(compiled.textContent).toContain('Trending now');
     expect(compiled.textContent).toContain('angular');
-    expect(compiled.textContent).toContain('New custom feed');
+    expect(compiled.textContent).not.toContain('New custom feed');
+  });
+
+  it('passes deliveryMode and isPaused when saving edited subscription', async () => {
+    feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const feed = component.feeds()[0];
+    component.openEditModal(feed);
+    component.editDeliveryMode.set('NOTICE');
+    component.editIsPaused.set(true);
+    component.editHideFromTimeline.set(true);
+
+    await component.saveEdit('Updated Name', 'https://blog.angular.dev', '');
+
+    expect(feedsServiceSpy.updateSubscription).toHaveBeenCalledWith(
+      '1',
+      expect.objectContaining({
+        customName: 'Updated Name',
+        deliveryMode: 'NOTICE',
+        isPaused: true,
+        hideFromTimeline: true,
+      }),
+    );
   });
 });

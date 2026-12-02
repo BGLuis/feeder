@@ -7,6 +7,7 @@ import { CodeEditorComponent, CodeTemplate } from '../ui/atoms/code-editor.compo
 import { WebhookRowComponent } from '../ui/molecules/webhook-row.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { SelectComponent, SelectOption } from '../ui/atoms/select.component';
 import { EmptyStateComponent } from '../ui/molecules/empty-state.component';
 import { ModalComponent } from '../ui/organisms/modal.component';
@@ -26,6 +27,7 @@ const DEFAULT_PAYLOAD =
     WebhookRowComponent,
     AlertComponent,
     ButtonComponent,
+    InputComponent,
     SelectComponent,
     EmptyStateComponent,
     ModalComponent,
@@ -100,18 +102,15 @@ const DEFAULT_PAYLOAD =
               {{ editingId() ? ('WEBHOOKS.EDIT_TITLE' | translate) : ('WEBHOOKS.ADD' | translate) }}
             </h3>
 
-            <div class="flex flex-col gap-1.5">
-              <label for="webhook-url" class="text-label text-text-primary">
-                {{ 'WEBHOOKS.TARGET_URL' | translate }}
-              </label>
-              <input
-                id="webhook-url"
-                type="url"
-                formControlName="url"
-                placeholder="https://api.example.com/webhook"
-                class="w-full h-11 px-3.5 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring font-mono text-sm transition-colors"
-              />
-            </div>
+            <app-input
+              inputId="webhook-url"
+              type="url"
+              formControlName="url"
+              size="md"
+              [monospace]="true"
+              placeholder="https://api.example.com/webhook"
+              [label]="'WEBHOOKS.TARGET_URL' | translate"
+            ></app-input>
 
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="flex flex-col gap-1.5">
@@ -127,37 +126,30 @@ const DEFAULT_PAYLOAD =
               </div>
 
               @if (webhookForm.get('triggerType')?.value !== 'ALL') {
-                <div class="flex flex-col gap-1.5">
-                  <label for="webhook-trigger-value" class="text-label text-text-primary">
-                    {{ 'WEBHOOKS.TRIGGER_VALUE' | translate }}
-                  </label>
-                  <input
-                    id="webhook-trigger-value"
-                    type="text"
-                    formControlName="triggerValue"
-                    placeholder="e.g. 'tech' or source ID"
-                    class="w-full h-11 px-3.5 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm transition-colors"
-                  />
-                </div>
+                <app-input
+                  inputId="webhook-trigger-value"
+                  type="text"
+                  formControlName="triggerValue"
+                  size="md"
+                  placeholder="e.g. 'tech' or source ID"
+                  [label]="'WEBHOOKS.TRIGGER_VALUE' | translate"
+                ></app-input>
               }
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <label for="webhook-secret" class="text-label text-text-primary">
-                {{ 'WEBHOOKS.SECRET_LABEL' | translate }}
-              </label>
-              <input
-                id="webhook-secret"
-                type="text"
-                formControlName="secret"
-                [placeholder]="
-                  editingId()
-                    ? ('WEBHOOKS.SECRET_KEEP_PLACEHOLDER' | translate)
-                    : ('WEBHOOKS.SECRET_PLACEHOLDER' | translate)
-                "
-                class="w-full h-11 px-3.5 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring font-mono text-xs transition-colors"
-              />
-            </div>
+            <app-input
+              inputId="webhook-secret"
+              type="text"
+              formControlName="secret"
+              size="md"
+              [monospace]="true"
+              [label]="'WEBHOOKS.SECRET_LABEL' | translate"
+              [placeholder]="
+                editingId()
+                  ? ('WEBHOOKS.SECRET_KEEP_PLACEHOLDER' | translate)
+                  : ('WEBHOOKS.SECRET_PLACEHOLDER' | translate)
+              "
+            ></app-input>
 
             <div class="flex flex-col gap-1.5">
               <span id="webhook-payload-label" class="text-label text-text-primary">

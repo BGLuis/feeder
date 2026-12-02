@@ -5,6 +5,7 @@ export type SkeletonVariant = 'article' | 'row' | 'card' | 'box';
 @Component({
   selector: 'app-skeleton',
   standalone: true,
+  host: { class: 'block' },
   template: `
     @switch (variant()) {
       @case ('article') {

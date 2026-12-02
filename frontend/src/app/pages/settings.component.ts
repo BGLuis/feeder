@@ -13,6 +13,7 @@ import { AlertComponent } from '../ui/molecules/alert.component';
 import { AvatarComponent } from '../ui/atoms/avatar.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { BadgeComponent } from '../ui/atoms/badge.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { ToggleComponent } from '../ui/atoms/toggle.component';
 import { SelectComponent } from '../ui/atoms/select.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
@@ -42,6 +43,7 @@ import {
     AvatarComponent,
     ButtonComponent,
     BadgeComponent,
+    InputComponent,
     ToggleComponent,
     SelectComponent,
     SegmentedComponent,
@@ -82,30 +84,22 @@ import {
 
           <form [formGroup]="profileForm" (ngSubmit)="saveProfile()" class="flex flex-col gap-5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div class="flex flex-col gap-1.5">
-                <label for="settings-name" class="text-label text-text-primary">
-                  {{ 'SETTINGS.DISPLAY_NAME' | translate }}
-                </label>
-                <input
-                  id="settings-name"
-                  type="text"
-                  formControlName="name"
-                  placeholder="John Doe"
-                  class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm transition-colors"
-                />
-              </div>
+              <app-input
+                inputId="settings-name"
+                type="text"
+                formControlName="name"
+                size="md"
+                placeholder="John Doe"
+                [label]="'SETTINGS.DISPLAY_NAME' | translate"
+              ></app-input>
 
-              <div class="flex flex-col gap-1.5">
-                <label for="settings-email" class="text-label text-text-primary">
-                  {{ 'SETTINGS.EMAIL_ADDRESS' | translate }}
-                </label>
-                <input
-                  id="settings-email"
-                  type="email"
-                  formControlName="email"
-                  class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm transition-colors"
-                />
-              </div>
+              <app-input
+                inputId="settings-email"
+                type="email"
+                formControlName="email"
+                size="md"
+                [label]="'SETTINGS.EMAIL_ADDRESS' | translate"
+              ></app-input>
             </div>
 
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">

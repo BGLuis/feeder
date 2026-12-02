@@ -5,6 +5,7 @@ import { BehaviorSubject } from 'rxjs';
 import { provideTranslateService } from '@ngx-translate/core';
 import { CustomFeedComponent } from './custom-feed.component';
 import { DigestDrawerComponent } from './digest-drawer.component';
+import { FeedBuilderModalComponent } from './feed-builder-modal.component';
 import { FeedsService } from '../core/services/feeds.service';
 import { ToastService } from '../core/services/toast.service';
 import { ThemeService } from '../core/theme.service';
@@ -125,6 +126,7 @@ describe('CustomFeedComponent & DigestDrawerComponent', () => {
     expect(el.querySelector('app-update-notice-card')).toBeTruthy();
     expect(el.querySelector('app-digest-batch-card')).toBeTruthy();
     expect(el.querySelector('app-article-card')).toBeTruthy();
+    expect(el.querySelector('.flex.flex-col.gap-4')).toBeTruthy();
 
     await component.onFeedbackChange({ article: component.articles()[2], feedback: 'RELEVANT' });
     expect(feedsServiceMock.sendFeedback).toHaveBeenCalledWith('art-1', 'RELEVANT');
@@ -158,5 +160,68 @@ describe('CustomFeedComponent & DigestDrawerComponent', () => {
 
     drawer.onMarkAllRead();
     expect(markAllSpy).toHaveBeenCalledWith(expect.objectContaining({ id: 'art-digest' }));
+  });
+
+  it('FeedBuilderModalComponent lets user search/select Lucide icon and filter many sources/tags', async () => {
+    const modalFixture = TestBed.createComponent(FeedBuilderModalComponent);
+    const modal = modalFixture.componentInstance;
+    modalFixture.componentRef.setInput('open', true);
+    modalFixture.componentRef.setInput('subscriptions', [
+      { id: 's1', customName: 'Alpha Tech', tags: ['tech'], source: { id: '1', name: 'Alpha', url: 'https://alpha.example' } },
+      { id: 's2', customName: 'Cinema Club', tags: ['movies'], source: { id: '2', name: 'Cinema', url: 'https://cinema.example' } },
+    ]);
+    modalFixture.componentRef.setInput('availableTags', ['tech', 'movies', 'release-notes']);
+    modalFixture.detectChanges();
+
+    modal.iconSearch.set('film');
+    modalFixture.detectChanges();
+    expect(modal.filteredIcons().some((i) => i.name === 'film')).toBe(true);
+    modal.icon.set('film');
+
+    modal.sourceSearch.set('Cinema');
+    expect(modal.filteredSubscriptions().length).toBe(1);
+
+    modal.tagSearch.set('movie');
+    expect(modal.filteredSuggestedTags()).toEqual(['movies']);
+
+    modal.name = 'Cinema Radar';
+    await modal.onSave();
+
+    expect(feedsServiceMock.createCustomFeed).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Cinema Radar',
+        icon: 'film',
+      }),
+    );
+  });
+
+  it('sourceChips only includes subscriptions matching custom feed tags and matchMode', async () => {
+    feedsServiceMock.getSubscriptions = vi.fn().mockResolvedValue([
+      { id: 'sub-anime', customName: 'Anime News', tags: ['anime'], source: { id: 's-anime', name: 'Anime', url: 'https://anime.example' } },
+      { id: 'sub-dev', customName: 'Dev Blog', tags: ['tech'], source: { id: 's-dev', name: 'Dev', url: 'https://dev.example' } },
+    ]);
+    feedsServiceMock.getCustomFeeds = vi.fn().mockResolvedValue([
+      {
+        id: 'cf-1',
+        name: 'Only Anime',
+        subscriptionIds: [],
+        tags: ['anime'],
+        matchMode: 'ANY',
+        deliveryOverride: 'INHERIT',
+        notifyEnabled: false,
+        notifyMode: 'INSTANT',
+        defaultDensity: 'comfortable',
+      },
+    ]);
+    feedsServiceMock.getCustomFeedArticles = vi.fn().mockResolvedValue({ data: [], total: 0, page: 1, limit: 50, totalPages: 0 });
+
+    const fixture = TestBed.createComponent(CustomFeedComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    await component.loadFeedAndArticles();
+    fixture.detectChanges();
+
+    const chipNames = component.sourceChips().map((c) => c.name);
+    expect(chipNames).toEqual(['Anime News']);
   });
 });

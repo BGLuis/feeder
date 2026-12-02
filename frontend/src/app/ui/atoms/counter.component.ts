@@ -5,7 +5,11 @@ import { Component, computed, input } from '@angular/core';
   standalone: true,
   template: `
     @if (display(); as text) {
-      <span class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-bg-muted px-1.5 text-xs font-medium text-text-secondary">{{ text }}</span>
+      <span
+        class="inline-flex h-[18px] min-w-[20px] items-center justify-center rounded-full bg-bg-accent px-1.5 text-xs font-medium text-text-on-accent"
+      >
+        {{ text }}
+      </span>
     }
   `,
 })

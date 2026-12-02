@@ -10,6 +10,9 @@ import {
 import { ToastService } from '../core/services/toast.service';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { ChipComponent } from '../ui/atoms/chip.component';
+import { FEED_ICON_CATALOG, FeedIconComponent } from '../ui/atoms/feed-icon.component';
+import { InputComponent } from '../ui/atoms/input.component';
+import { SearchFieldComponent } from '../ui/atoms/search-field.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { SelectComponent, SelectOption } from '../ui/atoms/select.component';
 import { TagComponent } from '../ui/atoms/tag.component';
@@ -28,6 +31,9 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
     ModalComponent,
     ButtonComponent,
     ChipComponent,
+    FeedIconComponent,
+    InputComponent,
+    SearchFieldComponent,
     SegmentedComponent,
     SelectComponent,
     TagComponent,
@@ -44,16 +50,14 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
     >
       <div class="flex flex-col gap-5">
         <!-- Feed Name + Color -->
-        <div class="flex flex-col gap-1.5">
-          <label for="custom-feed-name" class="text-label text-text-primary">Feed name</label>
-          <input
-            id="custom-feed-name"
-            type="text"
-            [(ngModel)]="name"
-            placeholder="e.g. AI Engineering, Release Trackers..."
-            class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm"
-          />
-        </div>
+        <app-input
+          inputId="custom-feed-name"
+          type="text"
+          label="Feed name"
+          size="md"
+          [(ngModel)]="name"
+          placeholder="e.g. AI Engineering, Release Trackers..."
+        ></app-input>
 
         <div class="flex flex-col gap-2">
           <span class="text-label text-text-primary">Accent color</span>
@@ -83,14 +87,72 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
           </div>
         </div>
 
+        <!-- Feed Icon (Lucide) -->
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-label text-text-primary">Feed icon (Lucide)</span>
+            <span class="inline-flex items-center gap-1.5 text-xs text-text-secondary font-mono">
+              <app-feed-icon
+                [name]="icon()"
+                sizeClass="w-4 h-4"
+                [style.color]="color() || null"
+              ></app-feed-icon>
+              <span>{{ icon() }}</span>
+            </span>
+          </div>
+          <app-search-field
+            [(value)]="iconSearch"
+            placeholder="Search icons (e.g. film, code, news, music)..."
+          ></app-search-field>
+          <div
+            role="radiogroup"
+            aria-label="Feed icon"
+            class="grid grid-cols-6 sm:grid-cols-9 gap-1.5 max-h-36 overflow-y-auto p-2 rounded-xl bg-bg-field border border-border-default"
+          >
+            @for (opt of filteredIcons(); track opt.name) {
+              <button
+                type="button"
+                role="radio"
+                [attr.aria-checked]="icon() === opt.name"
+                [attr.aria-label]="opt.label"
+                [title]="opt.label + ' (' + opt.name + ')'"
+                (click)="icon.set(opt.name)"
+                class="h-9 rounded-lg flex items-center justify-center border transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                [class]="
+                  icon() === opt.name
+                    ? 'bg-bg-selected border-border-focus text-text-primary shadow-elevation-1'
+                    : 'bg-bg-surface border-transparent text-icon-secondary hover:bg-bg-hover hover:text-icon-primary'
+                "
+                [style.color]="icon() === opt.name && color() ? color() : null"
+              >
+                <app-feed-icon [name]="opt.name" sizeClass="w-4 h-4"></app-feed-icon>
+              </button>
+            }
+            @if (filteredIcons().length === 0) {
+              <p class="col-span-full text-xs text-text-tertiary py-2 text-center">
+                No matching icons.
+              </p>
+            }
+          </div>
+        </div>
+
         <!-- Sources Selection -->
         <div class="flex flex-col gap-2">
-          <span class="text-label text-text-primary">Include sources</span>
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-label text-text-primary">Include sources</span>
+            <span class="text-xs text-text-tertiary">
+              {{ selectedSubscriptionIds().length }} / {{ subscriptions().length }} selected
+            </span>
+          </div>
           @if (subscriptions().length === 0) {
             <p class="text-xs text-text-tertiary">No subscribed sources available yet.</p>
           } @else {
-            <div class="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-1">
-              @for (sub of subscriptions(); track sub.id) {
+            <app-search-field
+              [(value)]="sourceSearch"
+              placeholder="Search sources by name or URL..."
+            ></app-search-field>
+            <div class="flex flex-wrap gap-2 max-h-48 overflow-y-auto p-2 rounded-xl bg-bg-field border border-border-subtle">
+              @for (sub of filteredSubscriptions(); track sub.id) {
                 @if (sub.id) {
                   <app-chip
                     [label]="sub.customName || sub.source?.name || sub.source?.url || 'Source'"
@@ -99,18 +161,49 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
                   ></app-chip>
                 }
               }
+              @if (filteredSubscriptions().length === 0) {
+                <p class="text-xs text-text-tertiary py-1 px-1">
+                  No sources match "{{ sourceSearch() }}".
+                </p>
+              }
             </div>
           }
         </div>
 
         <!-- Tags Selection -->
         <div class="flex flex-col gap-2">
-          <label for="custom-feed-tag-input" class="text-label text-text-primary"
-            >Include tags</label
-          >
-          @if (allSuggestedTags().length > 0) {
-            <div class="flex flex-wrap gap-1.5">
-              @for (t of allSuggestedTags(); track t) {
+          <div class="flex items-center justify-between gap-2">
+            <label for="custom-feed-tag-input" class="text-label text-text-primary"
+              >Include tags</label
+            >
+            @if (selectedTags().length > 0) {
+              <span class="text-xs text-text-tertiary">{{ selectedTags().length }} selected</span>
+            }
+          </div>
+          <div class="flex items-center gap-2">
+            <input
+              id="custom-feed-tag-input"
+              type="text"
+              #newTagInput
+              [ngModel]="tagSearch()"
+              (ngModelChange)="tagSearch.set($event)"
+              (keydown.enter)="
+                $event.preventDefault(); addCustomTag(newTagInput.value); tagSearch.set(''); newTagInput.value = ''
+              "
+              placeholder="Search existing tags or type new + Enter..."
+              class="flex-1 h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+            />
+            <app-button
+              variant="secondary"
+              size="sm"
+              (click)="addCustomTag(newTagInput.value); tagSearch.set(''); newTagInput.value = ''"
+            >
+              Add
+            </app-button>
+          </div>
+          @if (filteredSuggestedTags().length > 0) {
+            <div class="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto p-2 rounded-xl bg-bg-field border border-border-subtle">
+              @for (t of filteredSuggestedTags(); track t) {
                 <app-chip
                   [label]="t"
                   [selected]="isTagSelected(t)"
@@ -119,27 +212,8 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
               }
             </div>
           }
-          <div class="flex items-center gap-2">
-            <input
-              id="custom-feed-tag-input"
-              type="text"
-              #newTagInput
-              (keydown.enter)="
-                $event.preventDefault(); addCustomTag(newTagInput.value); newTagInput.value = ''
-              "
-              placeholder="Add tag and press Enter..."
-              class="flex-1 h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
-            />
-            <app-button
-              variant="secondary"
-              size="sm"
-              (click)="addCustomTag(newTagInput.value); newTagInput.value = ''"
-            >
-              Add
-            </app-button>
-          </div>
           @if (selectedTags().length > 0) {
-            <div class="flex flex-wrap gap-1.5 pt-1">
+            <div class="flex flex-wrap gap-1.5 pt-1 max-h-28 overflow-y-auto">
               @for (tag of selectedTags(); track tag) {
                 <app-tag
                   [label]="tag"
@@ -258,6 +332,7 @@ export class FeedBuilderModalComponent {
   deleted = output<string>();
 
   readonly colorPresets = COLOR_PRESETS;
+  readonly iconCatalog = FEED_ICON_CATALOG;
   readonly matchModeOptions: SegmentOption[] = [
     { label: 'Match ANY', value: 'ANY' },
     { label: 'Match ALL', value: 'ALL' },
@@ -280,7 +355,11 @@ export class FeedBuilderModalComponent {
   ];
 
   name = '';
+  icon = signal<string>('layers');
   color = signal<string | null>('#10B981');
+  iconSearch = signal<string>('');
+  sourceSearch = signal<string>('');
+  tagSearch = signal<string>('');
   selectedSubscriptionIds = signal<string[]>([]);
   selectedTags = signal<string[]>([]);
   matchMode = signal<'ANY' | 'ALL'>('ANY');
@@ -295,6 +374,28 @@ export class FeedBuilderModalComponent {
 
   isEdit = computed(() => Boolean(this.feed()?.id));
 
+  filteredIcons = computed(() => {
+    const q = this.iconSearch().trim().toLowerCase();
+    if (!q) return this.iconCatalog;
+    return this.iconCatalog.filter(
+      (i) =>
+        i.name.toLowerCase().includes(q) ||
+        i.label.toLowerCase().includes(q) ||
+        i.keywords.toLowerCase().includes(q),
+    );
+  });
+
+  filteredSubscriptions = computed(() => {
+    const q = this.sourceSearch().trim().toLowerCase();
+    const subs = this.subscriptions();
+    if (!q) return subs;
+    return subs.filter((s) =>
+      `${s.customName || ''} ${s.source?.name || ''} ${s.source?.url || ''}`
+        .toLowerCase()
+        .includes(q),
+    );
+  });
+
   allSuggestedTags = computed(() => {
     const set = new Set<string>(this.availableTags());
     for (const sub of this.subscriptions()) {
@@ -303,13 +404,24 @@ export class FeedBuilderModalComponent {
     return Array.from(set).sort();
   });
 
+  filteredSuggestedTags = computed(() => {
+    const q = this.tagSearch().trim().toLowerCase();
+    const all = this.allSuggestedTags();
+    if (!q) return all;
+    return all.filter((t) => t.toLowerCase().includes(q));
+  });
+
   constructor() {
     effect(() => {
       if (!this.open()) return;
       const existing = this.feed();
       this.error.set(null);
+      this.iconSearch.set('');
+      this.sourceSearch.set('');
+      this.tagSearch.set('');
       if (existing) {
         this.name = existing.name;
+        this.icon.set(existing.icon || 'layers');
         this.color.set(existing.color ?? null);
         this.selectedSubscriptionIds.set([...(existing.subscriptionIds || [])]);
         this.selectedTags.set([...(existing.tags || [])]);
@@ -320,6 +432,7 @@ export class FeedBuilderModalComponent {
         this.defaultDensity.set(existing.defaultDensity || 'comfortable');
       } else {
         this.name = '';
+        this.icon.set('layers');
         this.color.set('#10B981');
         this.selectedSubscriptionIds.set([]);
         this.selectedTags.set([]);
@@ -376,6 +489,7 @@ export class FeedBuilderModalComponent {
 
     const payload: CreateCustomFeedPayload = {
       name: trimmed,
+      icon: this.icon() || 'layers',
       color: this.color(),
       subscriptionIds: this.selectedSubscriptionIds(),
       tags: this.selectedTags(),

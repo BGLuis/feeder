@@ -6,10 +6,13 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
 import { BadgeComponent } from '../atoms/badge.component';
 import { ButtonComponent } from '../atoms/button.component';
 import { ArticleItem } from '../../core/services/feeds.service';
+import { API_BASE_URL } from '../../core/api.token';
+import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
 
 @Component({
   selector: 'app-update-notice-card',
   standalone: true,
+  host: { class: 'block' },
   imports: [
     CommonModule,
     TranslatePipe,
@@ -33,7 +36,12 @@ import { ArticleItem } from '../../core/services/feeds.service';
       ></span>
 
       <div class="flex items-center gap-2.5 mb-3 flex-wrap">
-        <app-source-mark [name]="sourceName()" [color]="brandColor()" size="md"></app-source-mark>
+        <app-source-mark
+          [name]="sourceName()"
+          [color]="brandColor()"
+          [favicon]="faviconUrl()"
+          size="md"
+        ></app-source-mark>
         <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
         <span class="text-text-tertiary text-xs">•</span>
         <time class="text-xs text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
@@ -84,6 +92,7 @@ import { ArticleItem } from '../../core/services/feeds.service';
 })
 export class UpdateNoticeCardComponent {
   private translate = inject(TranslateService, { optional: true });
+  private apiBaseUrl = inject(API_BASE_URL, { optional: true }) ?? '/api';
 
   article = input.required<ArticleItem>();
   isRead = input<boolean>(false);
@@ -95,6 +104,9 @@ export class UpdateNoticeCardComponent {
 
   sourceName = computed(() => this.article().source?.name || 'Source');
   targetUrl = computed(() => this.article().url || this.article().source?.url || '#');
+  faviconUrl = computed(() =>
+    buildSourceFaviconUrl(this.article().source?.url || this.article().url, this.apiBaseUrl),
+  );
 
   formattedTime = computed(() => {
     const pub = this.article().publishedAt;

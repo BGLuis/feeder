@@ -9,14 +9,14 @@ export type TagTone = 'neutral' | 'accent';
   imports: [LucideX],
   template: `
     <span
-      class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium lowercase transition-colors"
+      class="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium lowercase whitespace-nowrap shrink-0 transition-colors"
       [class]="
         tone() === 'accent'
           ? 'bg-bg-accent-subtle text-text-accent border border-border-accent'
           : 'bg-bg-muted text-text-secondary border border-border-subtle'
       "
     >
-      <span>{{ label() }}</span>
+      <span class="max-w-[180px] truncate">{{ label() }}</span>
       @if (removable()) {
         <button
           type="button"

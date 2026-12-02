@@ -30,7 +30,7 @@ const TONE_CLASSES: Record<BadgeTone, { badge: string; dot: string }> = {
   standalone: true,
   template: `
     <span
-      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium"
+      class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium whitespace-nowrap shrink-0"
       [class]="toneClass().badge"
     >
       @if (dot()) {

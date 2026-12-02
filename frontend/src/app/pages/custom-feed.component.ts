@@ -13,6 +13,7 @@ import { ThemeService } from '../core/theme.service';
 import { BadgeComponent, BadgeTone } from '../ui/atoms/badge.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { ChipComponent } from '../ui/atoms/chip.component';
+import { FeedIconComponent } from '../ui/atoms/feed-icon.component';
 import { SearchFieldComponent } from '../ui/atoms/search-field.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
@@ -37,6 +38,7 @@ type ViewFilter = 'all' | 'unread' | 'saved';
     BadgeComponent,
     ButtonComponent,
     ChipComponent,
+    FeedIconComponent,
     SearchFieldComponent,
     SegmentedComponent,
     AlertComponent,
@@ -54,6 +56,17 @@ type ViewFilter = 'all' | 'unread' | 'saved';
       <app-page-header [title]="feed()?.name || 'Custom feed'" [subtitle]="headerSubtitle()">
         <div actions class="flex flex-wrap items-center gap-2">
           @if (feed(); as f) {
+            <span
+              class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-bg-muted border border-border-subtle text-xs font-medium text-text-secondary"
+              [title]="f.icon || 'layers'"
+            >
+              <app-feed-icon
+                [name]="f.icon"
+                sizeClass="w-3.5 h-3.5"
+                [style.color]="f.color || null"
+              ></app-feed-icon>
+              <span>{{ f.name }}</span>
+            </span>
             <app-badge
               [tone]="notificationBadgeTone()"
               [dot]="f.notifyEnabled"
@@ -109,19 +122,27 @@ type ViewFilter = 'all' | 'unread' | 'saved';
 
         <!-- Source Filter Chips -->
         @if (sourceChips().length > 0) {
-          <div class="flex items-center gap-2 overflow-x-auto pb-3 mb-6 scrollbar-hide">
-            <app-chip
-              label="All sources"
-              [selected]="selectedSourceId() === null"
-              (click)="selectSource(null)"
-            ></app-chip>
-            @for (src of sourceChips(); track src.id) {
+          <div class="flex flex-col gap-2 mb-6">
+            <div class="w-full sm:w-64">
+              <app-search-field
+                [(value)]="sourceFilter"
+                placeholder="Filter sources in this feed..."
+              ></app-search-field>
+            </div>
+            <div class="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide">
               <app-chip
-                [label]="src.name"
-                [selected]="selectedSourceId() === src.id"
-                (click)="selectSource(src.id)"
+                label="All sources"
+                [selected]="selectedSourceId() === null"
+                (click)="selectSource(null)"
               ></app-chip>
-            }
+              @for (src of filteredSourceChips(); track src.id) {
+                <app-chip
+                  [label]="src.name"
+                  [selected]="selectedSourceId() === src.id"
+                  (click)="selectSource(src.id)"
+                ></app-chip>
+              }
+            </div>
           </div>
         }
       }
@@ -164,7 +185,13 @@ type ViewFilter = 'all' | 'unread' | 'saved';
           </div>
         </app-empty-state>
       } @else if (!isNewRoute()) {
-        <div class="space-y-4">
+        <div
+          [class]="
+            density() === 'compact'
+              ? 'rounded-2xl border border-border-default overflow-hidden bg-bg-surface divide-y divide-border-subtle shadow-elevation-1'
+              : 'flex flex-col gap-4'
+          "
+        >
           @for (article of articles(); track article.id) {
             @if (article.kind === 'NOTICE') {
               <app-update-notice-card
@@ -245,6 +272,7 @@ export class CustomFeedComponent implements OnInit, OnDestroy {
   error = signal<string | null>(null);
 
   searchQuery = signal('');
+  sourceFilter = signal('');
   view = signal<ViewFilter>('all');
   density = signal<ArticleDensity>('comfortable');
   selectedSourceId = signal<string | null>(null);
@@ -285,17 +313,45 @@ export class CustomFeedComponent implements OnInit, OnDestroy {
     const f = this.feed();
     const map = new Map<string, string>();
     const allowedSubIds = new Set(f?.subscriptionIds || []);
-    for (const sub of this.subscriptions()) {
-      if (sub.source?.id && (allowedSubIds.size === 0 || (sub.id && allowedSubIds.has(sub.id)))) {
-        map.set(sub.source.id, sub.customName || sub.source.name || sub.source.url);
+    const allowedTags = new Set(
+      (f?.tags || []).map((t) => t.trim().toLowerCase()).filter(Boolean),
+    );
+
+    if (f && (allowedSubIds.size > 0 || allowedTags.size > 0)) {
+      for (const sub of this.subscriptions()) {
+        if (!sub.source?.id) continue;
+        const subTags = new Set((sub.tags || []).map((t) => t.trim().toLowerCase()));
+        let matches = false;
+        if (f.matchMode === 'ALL') {
+          const subMatch = allowedSubIds.size === 0 || (Boolean(sub.id) && allowedSubIds.has(sub.id!));
+          const tagsMatch =
+            allowedTags.size === 0 || [...allowedTags].every((tag) => subTags.has(tag));
+          matches = subMatch && tagsMatch;
+        } else {
+          const subMatch = allowedSubIds.size > 0 && Boolean(sub.id) && allowedSubIds.has(sub.id!);
+          const tagsMatch =
+            allowedTags.size > 0 && [...allowedTags].some((tag) => subTags.has(tag));
+          matches = subMatch || tagsMatch;
+        }
+        if (matches) {
+          map.set(sub.source.id, sub.customName || sub.source.name || sub.source.url);
+        }
       }
     }
+
     for (const art of this.articles()) {
       if (art.source?.id && !map.has(art.source.id)) {
         map.set(art.source.id, art.source.name || 'Source');
       }
     }
     return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  });
+
+  filteredSourceChips = computed(() => {
+    const q = this.sourceFilter().trim().toLowerCase();
+    const list = this.sourceChips();
+    if (!q) return list;
+    return list.filter((s) => s.name.toLowerCase().includes(q));
   });
 
   headerSubtitle = computed(() => {

@@ -22,6 +22,7 @@ import { BadgeComponent } from '../ui/atoms/badge.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { ChipComponent } from '../ui/atoms/chip.component';
 import { IconButtonComponent } from '../ui/atoms/icon-button.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { SelectComponent, SelectOption } from '../ui/atoms/select.component';
 import { TagComponent } from '../ui/atoms/tag.component';
@@ -52,6 +53,7 @@ type WatchlistFilter = 'all' | 'changed' | 'unchanged';
     ButtonComponent,
     ChipComponent,
     IconButtonComponent,
+    InputComponent,
     SegmentedComponent,
     SelectComponent,
     TagComponent,
@@ -220,43 +222,36 @@ type WatchlistFilter = 'all' | 'changed' | 'unchanged';
       (close)="closeAddModal()"
     >
       <form [formGroup]="form" (ngSubmit)="onCreateMonitor()" class="flex flex-col gap-5">
-        <div class="flex flex-col gap-1.5">
-          <label for="monitor-url" class="text-label text-text-primary">Page URL</label>
-          <input
-            id="monitor-url"
-            type="url"
-            formControlName="url"
-            placeholder="https://example.com/pricing"
-            class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm font-mono"
-          />
-        </div>
+        <app-input
+          inputId="monitor-url"
+          type="url"
+          formControlName="url"
+          size="md"
+          label="Page URL"
+          [monospace]="true"
+          placeholder="https://example.com/pricing"
+        ></app-input>
 
-        <div class="flex flex-col gap-1.5">
-          <label for="monitor-title" class="text-label text-text-primary">
-            Label <span class="text-text-tertiary font-normal text-xs">(Optional)</span>
-          </label>
-          <input
-            id="monitor-title"
-            type="text"
-            formControlName="title"
-            placeholder="Pricing tiers or Changelog"
-            class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm"
-          />
-        </div>
+        <app-input
+          inputId="monitor-title"
+          type="text"
+          formControlName="title"
+          size="md"
+          label="Label"
+          hint="(Optional)"
+          placeholder="Pricing tiers or Changelog"
+        ></app-input>
 
-        <div class="flex flex-col gap-1.5">
-          <label for="monitor-selector" class="text-label text-text-primary">
-            CSS Selector
-            <span class="text-text-tertiary font-normal text-xs">(Defaults to body)</span>
-          </label>
-          <input
-            id="monitor-selector"
-            type="text"
-            formControlName="cssSelector"
-            placeholder="main, .price-amount, #changelog"
-            class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm font-mono"
-          />
-        </div>
+        <app-input
+          inputId="monitor-selector"
+          type="text"
+          formControlName="cssSelector"
+          size="md"
+          label="CSS Selector"
+          hint="(Defaults to body)"
+          [monospace]="true"
+          placeholder="main, .price-amount, #changelog"
+        ></app-input>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="flex flex-col gap-1.5">

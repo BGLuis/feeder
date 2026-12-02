@@ -18,6 +18,7 @@ import { BadgeComponent } from '../ui/atoms/badge.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { ChipComponent } from '../ui/atoms/chip.component';
 import { IconButtonComponent } from '../ui/atoms/icon-button.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { SelectComponent, SelectOption } from '../ui/atoms/select.component';
 import { ToggleComponent } from '../ui/atoms/toggle.component';
@@ -38,6 +39,7 @@ import { ModalComponent } from '../ui/organisms/modal.component';
     ButtonComponent,
     ChipComponent,
     IconButtonComponent,
+    InputComponent,
     SegmentedComponent,
     SelectComponent,
     ToggleComponent,
@@ -54,16 +56,14 @@ import { ModalComponent } from '../ui/organisms/modal.component';
     >
       <div class="flex flex-col gap-5">
         <!-- Rule Name -->
-        <div class="flex flex-col gap-1.5">
-          <label for="rule-name" class="text-label text-text-primary">Rule name</label>
-          <input
-            id="rule-name"
-            type="text"
-            [(ngModel)]="name"
-            placeholder="e.g. Security CVEs or Price drop below $20"
-            class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring text-sm"
-          />
-        </div>
+        <app-input
+          inputId="rule-name"
+          type="text"
+          label="Rule name"
+          size="md"
+          [(ngModel)]="name"
+          placeholder="e.g. Security CVEs or Price drop below $20"
+        ></app-input>
 
         <!-- Scope Selector -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -78,10 +78,8 @@ import { ModalComponent } from '../ui/organisms/modal.component';
 
           @if (scopeType() !== 'ALL') {
             <div class="flex flex-col gap-1.5">
-              <label for="rule-scope-value" class="text-label text-text-primary">{{
-                scopeValueLabel()
-              }}</label>
               @if (scopeValueOptions().length > 0) {
+                <span class="text-label text-text-primary">{{ scopeValueLabel() }}</span>
                 <app-select
                   [options]="scopeValueOptions()"
                   [value]="scopeValue()"
@@ -89,14 +87,15 @@ import { ModalComponent } from '../ui/organisms/modal.component';
                   placeholder="Select target..."
                 ></app-select>
               } @else {
-                <input
-                  id="rule-scope-value"
+                <app-input
+                  inputId="rule-scope-value"
                   type="text"
+                  size="md"
+                  [label]="scopeValueLabel()"
                   [ngModel]="scopeValue()"
                   (ngModelChange)="scopeValue.set($event)"
                   [placeholder]="scopeValuePlaceholder()"
-                  class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
-                />
+                ></app-input>
               }
             </div>
           }
@@ -137,7 +136,7 @@ import { ModalComponent } from '../ui/organisms/modal.component';
               }
 
               <div
-                class="grid grid-cols-1 sm:grid-cols-[140px_140px_minmax(0,1fr)_auto] gap-2 items-center p-3 rounded-xl border border-border-default bg-bg-field"
+                class="grid grid-cols-1 md:grid-cols-[130px_130px_minmax(0,1fr)_auto] gap-2 items-center p-3 rounded-xl border border-border-default bg-bg-field"
               >
                 <app-select
                   [options]="fieldOptions"
@@ -151,13 +150,15 @@ import { ModalComponent } from '../ui/organisms/modal.component';
                   (valueChange)="updateCondition(i, { operator: $event })"
                 ></app-select>
 
-                <input
+                <app-input
                   type="text"
+                  size="md"
+                  [monospace]="true"
+                  ariaLabel="Condition value or regex"
                   [ngModel]="cond.value"
                   (ngModelChange)="updateCondition(i, { value: $event })"
                   placeholder="Value or regex..."
-                  class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
-                />
+                ></app-input>
 
                 @if (conditions().length > 1) {
                   <app-icon-button label="Remove condition" size="sm" (click)="removeCondition(i)">

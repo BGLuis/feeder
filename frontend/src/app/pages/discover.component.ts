@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
@@ -26,6 +26,7 @@ import { ToastService } from '../core/services/toast.service';
 import { BadgeComponent } from '../ui/atoms/badge.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { CodeEditorComponent, CodeTemplate } from '../ui/atoms/code-editor.component';
+import { InputComponent } from '../ui/atoms/input.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { TagComponent } from '../ui/atoms/tag.component';
 import { ToggleComponent } from '../ui/atoms/toggle.component';
@@ -60,6 +61,7 @@ interface DeliveryOption {
     SettingRowComponent,
     AlertComponent,
     ButtonComponent,
+    InputComponent,
     SegmentedComponent,
     TagComponent,
     ToggleComponent,
@@ -71,10 +73,10 @@ interface DeliveryOption {
         subtitle="Subscribe to an RSS/Atom feed, HTML scrape target, or JSON API. All data is processed privately."
       ></app-page-header>
 
-      <div class="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_380px] gap-6 items-start">
+      <div class="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
         <!-- Left column: Source Configuration Form -->
         <div
-          class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
+          class="min-w-0 bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-5 sm:p-8"
         >
           <form [formGroup]="form" (ngSubmit)="onSubmit()" class="flex flex-col gap-6">
             <!-- 3-tab Source Mode Selector -->
@@ -83,14 +85,14 @@ interface DeliveryOption {
               <div
                 role="tablist"
                 aria-label="Source mode"
-                class="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-bg-muted border border-border-subtle"
+                class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-bg-muted border border-border-subtle"
               >
                 <button
                   type="button"
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'RSS'"
                   (click)="setSourceType('RSS')"
-                  class="flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'RSS'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -106,7 +108,7 @@ interface DeliveryOption {
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'SCRAPE'"
                   (click)="setSourceType('SCRAPE')"
-                  class="flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'SCRAPE'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -122,7 +124,7 @@ interface DeliveryOption {
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'API'"
                   (click)="setSourceType('API')"
-                  class="flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'API'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -137,34 +139,49 @@ interface DeliveryOption {
 
             <!-- URL -->
             <div class="flex flex-col gap-1.5">
-              <label class="text-label text-text-primary" for="url">
-                {{ urlLabel() }}
-              </label>
-              <input
-                id="url"
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-label text-text-primary" for="url">
+                  {{ urlLabel() }}
+                </label>
+                @if (detectedUrlHint(); as hint) {
+                  <button
+                    type="button"
+                    (click)="setSourceType(hint.type)"
+                    class="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full transition-colors"
+                    [class]="
+                      hint.type === sourceType()
+                        ? 'bg-bg-accent-subtle text-text-accent'
+                        : 'bg-bg-muted text-text-secondary hover:text-text-primary'
+                    "
+                  >
+                    <span>{{ hint.label }}</span>
+                    @if (hint.type !== sourceType()) {
+                      <span class="underline">Switch</span>
+                    }
+                  </button>
+                }
+              </div>
+              <app-input
+                inputId="url"
                 type="url"
                 formControlName="url"
+                size="lg"
+                [monospace]="true"
                 [placeholder]="urlPlaceholder()"
-                class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-sm font-mono"
-              />
+                (valueChange)="typedUrl.set($event)"
+              ></app-input>
             </div>
 
             <!-- Optional Name -->
-            <div class="flex flex-col gap-1.5">
-              <label class="text-label text-text-primary" for="name">
-                Source Name
-                <span class="text-text-tertiary font-normal text-xs ml-1"
-                  >(Optional — auto-detected if blank)</span
-                >
-              </label>
-              <input
-                id="name"
-                type="text"
-                formControlName="name"
-                placeholder="Derived from feed title or hostname"
-                class="w-full h-11 px-3.5 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-sm"
-              />
-            </div>
+            <app-input
+              inputId="name"
+              type="text"
+              formControlName="name"
+              size="lg"
+              label="Source Name"
+              hint="(Optional — auto-detected if blank)"
+              placeholder="Derived from feed title or hostname"
+            ></app-input>
 
             <!-- Tags -->
             <div class="flex flex-col gap-1.5">
@@ -175,7 +192,7 @@ interface DeliveryOption {
                 >
               </label>
               <div
-                class="flex flex-wrap items-center gap-2 p-2 bg-bg-field border border-border-default rounded-lg focus-within:border-border-focus focus-within:shadow-focus-ring transition-colors min-h-[48px]"
+                class="flex flex-wrap items-center gap-2 p-2 bg-bg-field border border-border-default rounded-lg focus-within:border-border-focus focus-within:shadow-focus-ring transition-colors min-h-[48px] max-h-32 overflow-y-auto"
               >
                 @for (tag of currentTags(); track tag) {
                   <app-tag
@@ -189,17 +206,31 @@ interface DeliveryOption {
                   id="discover-tags-input"
                   type="text"
                   #tagInput
+                  (input)="tagQuery.set(tagInput.value)"
                   (keydown.enter)="
-                    $event.preventDefault(); addTag(tagInput.value); tagInput.value = ''
+                    $event.preventDefault(); addTag(tagInput.value); tagInput.value = ''; tagQuery.set('')
                   "
                   (keydown.comma)="
-                    $event.preventDefault(); addTag(tagInput.value); tagInput.value = ''
+                    $event.preventDefault(); addTag(tagInput.value); tagInput.value = ''; tagQuery.set('')
                   "
-                  (blur)="addTag(tagInput.value); tagInput.value = ''"
+                  (blur)="addTag(tagInput.value); tagInput.value = ''; tagQuery.set('')"
                   placeholder="tech, engineering, release-notes..."
                   class="flex-1 min-w-[140px] bg-transparent border-none focus:outline-none text-text-primary placeholder:text-text-tertiary text-sm px-2 py-1"
                 />
               </div>
+              @if (filteredSuggestedTags().length > 0) {
+                <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+                  @for (sTag of filteredSuggestedTags(); track sTag) {
+                    <button
+                      type="button"
+                      (mousedown)="$event.preventDefault(); addTag(sTag); tagQuery.set('')"
+                      class="px-2 py-0.5 rounded-md text-xs bg-bg-muted text-text-secondary hover:text-text-primary hover:bg-bg-hover border border-border-subtle whitespace-nowrap"
+                    >
+                      + {{ sTag }}
+                    </button>
+                  }
+                </div>
+              }
             </div>
 
             <!-- Mode-specific: HTML Scrape Selectors -->
@@ -406,15 +437,15 @@ interface DeliveryOption {
                     role="radio"
                     [attr.aria-checked]="deliveryMode() === opt.value"
                     (click)="setDeliveryMode(opt.value)"
-                    class="text-left p-3.5 rounded-xl border transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:shadow-focus-ring"
+                    class="min-w-0 overflow-hidden text-left p-3.5 rounded-xl border transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:shadow-focus-ring"
                     [class]="
                       deliveryMode() === opt.value
                         ? 'border-border-accent bg-bg-accent-subtle text-text-primary shadow-elevation-1'
                         : 'border-border-default bg-bg-field text-text-secondary hover:bg-bg-hover hover:text-text-primary'
                     "
                   >
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="text-sm font-medium text-text-primary">{{ opt.title }}</span>
+                    <div class="flex items-start justify-between gap-2">
+                      <span class="text-sm font-medium text-text-primary min-w-0">{{ opt.title }}</span>
                       @if (opt.value === 'INDIVIDUAL') {
                         <svg lucideNewspaper class="w-4 h-4 text-icon-secondary shrink-0"></svg>
                       } @else if (opt.value === 'DIGEST') {
@@ -448,6 +479,18 @@ interface DeliveryOption {
                 [checked]="form.get('isPrivate')?.value || false"
                 label="Toggle private feed"
                 (checkedChange)="form.patchValue({ isPrivate: $event })"
+              ></app-toggle>
+            </app-setting-row>
+
+            <!-- Custom feeds only (hide from central Timeline) -->
+            <app-setting-row
+              title="Custom feeds only (hide from central Timeline)"
+              description="Do not show this source in the central Timeline — display it only in custom feeds."
+            >
+              <app-toggle
+                [checked]="form.get('hideFromTimeline')?.value || false"
+                label="Toggle hide from central Timeline"
+                (checkedChange)="form.patchValue({ hideFromTimeline: $event })"
               ></app-toggle>
             </app-setting-row>
 
@@ -610,12 +653,34 @@ interface DeliveryOption {
               </p>
             </div>
           }
+
+          <!-- Info cards matching Figma "How Feeder fetches" & "Private feeds stay private" -->
+          <div class="pt-4 border-t border-border-subtle flex flex-col gap-3">
+            <div class="rounded-xl bg-bg-field border border-border-subtle p-3.5">
+              <h3 class="text-xs font-semibold uppercase tracking-wider text-text-secondary mb-1">
+                How Feeder fetches
+              </h3>
+              <p class="text-xs text-text-tertiary leading-relaxed">
+                Sources with 0 active subscribers are skipped automatically. RSS parses XML directly,
+                HTML Scrape supports CSS selectors or headless scripts, and API fetches JSON without browser overhead.
+              </p>
+            </div>
+            <div class="rounded-xl bg-bg-field border border-border-subtle p-3.5 flex items-start gap-2.5">
+              <svg lucideLock class="w-4 h-4 text-icon-accent shrink-0 mt-0.5" aria-hidden="true"></svg>
+              <div>
+                <h3 class="text-xs font-semibold text-text-primary">Private feeds stay private</h3>
+                <p class="text-xs text-text-tertiary mt-0.5 leading-relaxed">
+                  Authenticated cookies, custom headers, and private sources are isolated per account.
+                </p>
+              </div>
+            </div>
+          </div>
         </aside>
       </div>
     </div>
   `,
 })
-export class DiscoverComponent {
+export class DiscoverComponent implements OnInit {
   private fb = inject(FormBuilder);
   private feedsService = inject(FeedsService);
   private toast = inject(ToastService);
@@ -630,6 +695,50 @@ export class DiscoverComponent {
   error = signal<string | null>(null);
   preview = signal<TestSourceResponse | null>(null);
   currentTags = signal<string[]>([]);
+  existingTags = signal<string[]>([]);
+  tagQuery = signal('');
+  typedUrl = signal('');
+
+  filteredSuggestedTags = computed(() => {
+    const selected = new Set(this.currentTags());
+    const q = this.tagQuery().trim().toLowerCase();
+    return this.existingTags()
+      .filter((t) => !selected.has(t))
+      .filter((t) => !q || t.toLowerCase().includes(q));
+  });
+
+  async ngOnInit() {
+    try {
+      const subs = await this.feedsService.getSubscriptions?.();
+      if (Array.isArray(subs)) {
+        const set = new Set<string>();
+        for (const s of subs) {
+          for (const t of s.tags || []) {
+            if (t && t !== 'default') set.add(t);
+          }
+        }
+        this.existingTags.set(Array.from(set).sort());
+      }
+    } catch {
+      /* suggested tags are optional */
+    }
+  }
+
+  detectedUrlHint = computed<{ type: SourceType; label: string } | null>(() => {
+    const raw = this.typedUrl().trim().toLowerCase();
+    if (!raw || !raw.startsWith('http')) return null;
+    if (/\.(rss|xml|atom)(\?|$)|\/(feed|rss|atom)(\/|\?|$)/.test(raw)) {
+      return { type: 'RSS', label: 'RSS / Atom detected' };
+    }
+    if (/\.json(\?|$)|\/api\/|graphql|\/v[0-9]+\//.test(raw)) {
+      return { type: 'API', label: 'JSON API endpoint detected' };
+    }
+    return { type: 'SCRAPE', label: 'HTML page detected' };
+  });
+
+  onUrlInput(event: Event) {
+    this.typedUrl.set((event.target as HTMLInputElement).value || '');
+  }
 
   readonly httpMethodOptions: SegmentOption[] = [
     { label: 'GET', value: 'GET' },
@@ -678,6 +787,7 @@ export class DiscoverComponent {
     url: ['', [Validators.required, Validators.pattern('https?://.+')]],
     name: [''],
     isPrivate: [false],
+    hideFromTimeline: [false],
     selectors: [''],
     apiHeaders: [''],
     apiBody: [''],
@@ -856,6 +966,7 @@ export class DiscoverComponent {
         deliveryMode: this.deliveryMode(),
         tags: this.currentTags().length > 0 ? this.currentTags() : undefined,
         isPrivate: Boolean(val.isPrivate),
+        hideFromTimeline: Boolean(val.hideFromTimeline),
         selectors,
         apiConfig,
       };

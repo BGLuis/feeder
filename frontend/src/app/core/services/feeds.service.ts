@@ -32,6 +32,7 @@ export interface FeedSubscriptionPayload {
   name?: string;
   tags?: string[];
   isPrivate?: boolean;
+  hideFromTimeline?: boolean;
   type?: SourceType;
   deliveryMode?: DeliveryMode;
   apiConfig?: ApiConfig;
@@ -44,6 +45,7 @@ export interface FeedSubscription {
   customName?: string;
   tags?: string[];
   isPaused?: boolean;
+  hideFromTimeline?: boolean;
   source?: {
     id: string;
     url: string;
@@ -263,6 +265,7 @@ export class FeedsService {
       url?: string;
       selectors?: Record<string, unknown> | null;
       isPaused?: boolean;
+      hideFromTimeline?: boolean;
       deliveryMode?: DeliveryMode;
       apiConfig?: ApiConfig | null;
     },

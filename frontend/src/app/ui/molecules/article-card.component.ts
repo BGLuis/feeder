@@ -4,9 +4,9 @@ import { TranslateService, TranslatePipe } from '@ngx-translate/core';
 import {
   LucideBookmark,
   LucideExternalLink,
-  LucideCheck,
+  LucideCircle,
+  LucideCircleCheck,
   LucideNewspaper,
-  LucideClock,
   LucideSparkles,
   LucideChevronDown,
   LucideChevronUp,
@@ -14,24 +14,26 @@ import {
   LucideThumbsUp,
   LucideAlertTriangle,
   LucideEye,
-  LucideArrowRight,
 } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
 import { ArticleFeedback } from '../../core/services/feeds.service';
+import { API_BASE_URL } from '../../core/api.token';
+import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
 
 export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
 
 @Component({
   selector: 'app-article-card',
   standalone: true,
+  host: { class: 'block' },
   imports: [
     CommonModule,
     TranslatePipe,
     LucideBookmark,
     LucideExternalLink,
-    LucideCheck,
+    LucideCircle,
+    LucideCircleCheck,
     LucideNewspaper,
-    LucideClock,
     LucideSparkles,
     LucideChevronDown,
     LucideChevronUp,
@@ -39,19 +41,16 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
     LucideThumbsUp,
     LucideAlertTriangle,
     LucideEye,
-    LucideArrowRight,
     SourceMarkComponent,
   ],
   template: `
     <!-- COMPACT DENSITY -->
     @if (density() === 'compact') {
       <div
-        class="relative flex items-center justify-between gap-3 px-4 py-3 border-b border-border-subtle last:border-b-0 hover:bg-bg-hover transition-all duration-base ease-standard"
-        [class.opacity-100]="!isRead()"
-        [class.opacity-[0.64]]="isRead()"
+        class="relative flex items-center justify-between gap-3 px-4 py-3 border-b border-border-subtle last:border-b-0 hover:bg-bg-hover transition-colors duration-base ease-standard"
       >
         <span
-          class="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-emerald-500 transition-transform duration-base ease-exit origin-top"
+          class="absolute left-0 top-[14px] h-6 w-[2px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
           [class.scale-y-0]="isRead()"
           [class.scale-y-100]="!isRead()"
         ></span>
@@ -59,15 +58,15 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           <app-source-mark
             [name]="sourceName()"
             [color]="brandColor()"
+            [favicon]="sourceFavicon()"
             size="sm"
+            [class.opacity-60]="isRead()"
           ></app-source-mark>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5 flex-wrap">
               <span class="font-medium text-text-secondary truncate">{{ sourceName() }}</span>
               <span>·</span>
               <time class="whitespace-nowrap">{{ formattedTime() }}</time>
-              <span>·</span>
-              <span class="whitespace-nowrap">{{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}</span>
               @if (clusterExtraCount() > 0 && article().clusterId) {
                 <button
                   type="button"
@@ -79,24 +78,29 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
                 </button>
               }
             </div>
-            <a
-              [href]="articleUrl()"
-              [target]="openInNewTab() ? '_blank' : '_self'"
-              rel="noopener"
-              (click)="onOpen($event)"
-              class="block text-editorial-headline-s font-serif truncate transition-colors hover:text-text-accent"
-              [class]="isRead() ? 'text-text-secondary font-normal' : 'text-text-primary font-medium'"
-            >
-              {{ article().title }}
-            </a>
+            <h2 class="text-editorial-headline-s font-serif truncate">
+              <a
+                [href]="articleUrl()"
+                [target]="openInNewTab() ? '_blank' : '_self'"
+                rel="noopener"
+                (click)="onOpen($event)"
+                class="transition-colors hover:text-text-accent"
+                [class.text-text-secondary]="isRead()"
+                [class.font-normal]="isRead()"
+                [class.text-text-primary]="!isRead()"
+                [class.font-medium]="!isRead()"
+              >
+                {{ article().title }}
+              </a>
+            </h2>
           </div>
         </div>
 
-        <div class="flex items-center gap-1 shrink-0">
+        <div class="flex items-center gap-0.5 shrink-0">
           <button
             type="button"
             (click)="toggleSave.emit(article())"
-            class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
+            class="press w-7 h-7 flex items-center justify-center rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
             [class.text-icon-accent]="isSaved()"
             [title]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
             [attr.aria-label]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
@@ -106,72 +110,49 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           <button
             type="button"
             (click)="markRead.emit(article())"
-            class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
+            class="press w-7 h-7 flex items-center justify-center rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
             [class.text-icon-accent]="isRead()"
             [title]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
             [attr.aria-label]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
           >
-            <svg lucideCheck class="w-4 h-4"></svg>
+            @if (isRead()) {
+              <svg lucideCircleCheck class="w-4 h-4"></svg>
+            } @else {
+              <svg lucideCircle class="w-4 h-4"></svg>
+            }
           </button>
-          <a
-            [href]="articleUrl()"
-            [target]="openInNewTab() ? '_blank' : '_self'"
-            rel="noopener"
-            (click)="onOpen($event)"
-            class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
-            [title]="'ARTICLE.OPEN_EXTERNAL' | translate"
-            [attr.aria-label]="'ARTICLE.OPEN_EXTERNAL' | translate"
-          >
-            <svg lucideExternalLink class="w-4 h-4"></svg>
-          </a>
         </div>
       </div>
-    }
-
-    <!-- COMFORTABLE DENSITY -->
-    @if (density() === 'comfortable') {
+    } @else {
+      <!-- COMFORTABLE & MAGAZINE DENSITIES -->
       <article
-        class="relative rounded-2xl border border-border-default bg-bg-surface p-6 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group"
-        [class.opacity-100]="!isRead()"
-        [class.opacity-[0.64]]="isRead()"
+        class="relative rounded-2xl border border-border-default bg-bg-surface p-6 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group flex flex-col gap-3"
       >
         <span
-          class="absolute left-0 top-6 bottom-6 w-[3px] rounded-r bg-emerald-500 transition-transform duration-base ease-exit origin-top"
+          class="absolute left-[-1px] top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
           [class.scale-y-0]="isRead()"
           [class.scale-y-100]="!isRead()"
         ></span>
 
-        <div class="flex items-center gap-2.5 mb-3 flex-wrap">
-          <app-source-mark
-            [name]="sourceName()"
-            [color]="brandColor()"
-            size="md"
-          ></app-source-mark>
-          <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
-          <span class="text-text-tertiary text-xs">•</span>
-          <time class="text-xs text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
-          <span class="text-text-tertiary text-xs">•</span>
-          <span class="inline-flex items-center gap-1 text-xs text-text-tertiary whitespace-nowrap">
-            <svg lucideClock class="w-3 h-3" aria-hidden="true"></svg>
-            {{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}
-          </span>
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0 flex-wrap">
+            <app-source-mark
+              [name]="sourceName()"
+              [color]="brandColor()"
+              [favicon]="sourceFavicon()"
+              size="md"
+              [class.opacity-60]="isRead()"
+            ></app-source-mark>
+            <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
+            <span class="text-text-tertiary text-xs">·</span>
+            <time class="text-[13px] text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
+          </div>
 
-          @if (clusterExtraCount() > 0 && article().clusterId) {
-            <button
-              type="button"
-              (click)="openCluster.emit(article().clusterId)"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-xs font-medium hover:underline"
-            >
-              <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
-            </button>
-          }
-
-          <div class="ml-auto flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
+          <div class="flex items-center gap-0.5 shrink-0">
             <button
               type="button"
               (click)="toggleSave.emit(article())"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
+              class="press w-7 h-7 flex items-center justify-center rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
               [class.text-icon-accent]="isSaved()"
               [title]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
               [attr.aria-label]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
@@ -181,362 +162,226 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
             <button
               type="button"
               (click)="markRead.emit(article())"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
+              class="press w-7 h-7 flex items-center justify-center rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
               [class.text-icon-accent]="isRead()"
               [title]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
               [attr.aria-label]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
             >
-              <svg lucideCheck class="w-4 h-4"></svg>
+              @if (isRead()) {
+                <svg lucideCircleCheck class="w-4 h-4"></svg>
+              } @else {
+                <svg lucideCircle class="w-4 h-4"></svg>
+              }
             </button>
-            <a
-              [href]="articleUrl()"
-              [target]="openInNewTab() ? '_blank' : '_self'"
-              rel="noopener"
-              (click)="onOpen($event)"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
-              [title]="'ARTICLE.OPEN_EXTERNAL' | translate"
-              [attr.aria-label]="'ARTICLE.OPEN_EXTERNAL' | translate"
-            >
-              <svg lucideExternalLink class="w-4 h-4"></svg>
-            </a>
+            @if (!hasIntelligence()) {
+              <button
+                type="button"
+                (click)="manualStripOpen.set(!manualStripOpen())"
+                class="press w-7 h-7 flex items-center justify-center rounded-full text-icon-tertiary hover:text-icon-accent hover:bg-bg-hover opacity-0 group-hover:opacity-100 focus:opacity-100 transition-all"
+                [class.opacity-100]="manualStripOpen()"
+                [class.text-icon-accent]="manualStripOpen()"
+                [title]="'ARTICLE.EXTRACTIVE_SUMMARY' | translate"
+                [attr.aria-label]="'ARTICLE.EXTRACTIVE_SUMMARY' | translate"
+              >
+                <svg lucideSparkles class="w-3.5 h-3.5"></svg>
+              </button>
+            }
           </div>
         </div>
 
-        <h2 class="text-editorial-headline-m font-serif leading-snug mb-2">
+        <h2
+          class="font-serif leading-snug"
+          [class.text-editorial-headline-l]="density() === 'magazine'"
+          [class.text-editorial-headline-m]="density() !== 'magazine'"
+        >
           <a
             [href]="articleUrl()"
             [target]="openInNewTab() ? '_blank' : '_self'"
             rel="noopener"
             (click)="onOpen($event)"
             class="transition-colors hover:text-text-accent"
-            [class]="isRead() ? 'text-text-secondary font-normal' : 'text-text-primary font-medium'"
+            [class.text-text-secondary]="isRead()"
+            [class.font-normal]="isRead()"
+            [class.text-text-primary]="!isRead()"
+            [class.font-medium]="!isRead()"
           >
             {{ article().title }}
           </a>
         </h2>
 
+        @if (density() === 'magazine') {
+          <figure class="my-1 rounded-lg overflow-hidden border border-border-subtle bg-bg-muted aspect-video relative flex items-center justify-center">
+            @if (article().imageUrl && !hasImageError()) {
+              <img
+                [src]="article().imageUrl"
+                [alt]="article().title"
+                (load)="imageLoaded.set(true)"
+                (error)="onImageError()"
+                loading="lazy"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                class="w-full h-full object-cover media-fade"
+                [class.is-loaded]="imageLoaded()"
+              />
+            } @else {
+              <div class="flex flex-col items-center justify-center text-icon-tertiary gap-2">
+                <svg lucideNewspaper class="w-10 h-10 opacity-50"></svg>
+              </div>
+            }
+          </figure>
+        }
+
         @if (article().content) {
-          <p class="text-body-sm text-text-secondary line-clamp-2 leading-relaxed">
+          <p
+            class="text-body text-text-secondary leading-relaxed"
+            [class.line-clamp-3]="density() === 'magazine'"
+            [class.line-clamp-2]="density() !== 'magazine'"
+          >
             {{ article().content }}
           </p>
         }
 
-        @if (summaryLines().length > 0) {
-          <div class="mt-3 rounded-xl bg-bg-muted border border-border-subtle px-3.5 py-2.5">
-            <button
-              type="button"
-              (click)="summaryExpanded.set(!summaryExpanded())"
-              class="w-full flex items-center justify-between gap-2 text-xs font-medium text-text-secondary hover:text-text-primary"
-            >
-              <span class="inline-flex items-center gap-1.5">
-                <svg lucideSparkles class="w-3.5 h-3.5 text-icon-accent" aria-hidden="true"></svg>
-                <span>{{ 'ARTICLE.EXTRACTIVE_SUMMARY' | translate }}</span>
-              </span>
-              @if (summaryExpanded()) {
-                <svg lucideChevronUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              } @else {
-                <svg lucideChevronDown class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              }
-            </button>
-            @if (summaryExpanded()) {
-              <ul class="mt-2 space-y-1 text-xs text-text-secondary list-disc pl-4">
-                @for (line of summaryLines(); track $index) {
-                  <li>{{ line }}</li>
-                }
-              </ul>
-            }
-          </div>
-        }
-
-        @if (autoTags().length > 0 || entities().length > 0) {
-          <div class="mt-3 flex flex-wrap items-center gap-1.5">
-            @for (tag of autoTags(); track tag) {
-              <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-muted text-text-secondary text-[11px] font-medium">
-                #{{ tag }}
-              </span>
-            }
-            @for (ent of entities(); track ent.text + ent.label) {
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-accent-subtle text-text-accent text-[11px] font-medium">
-                <span>{{ ent.text }}</span>
-                <span class="text-[10px] opacity-75 font-mono">{{ ent.label }}</span>
-              </span>
-            }
-          </div>
-        }
-
-        <!-- Footer actions -->
-        <div class="mt-4 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+        <!-- Footer -->
+        <div class="pt-3 border-t border-border-subtle flex items-center justify-between gap-2">
           <a
             [href]="articleUrl()"
             [target]="openInNewTab() ? '_blank' : '_self'"
             rel="noopener"
             (click)="onOpen($event)"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-text-accent hover:underline"
+            class="inline-flex items-center gap-1 text-xs font-medium text-text-accent hover:underline"
           >
             <span>{{ 'ARTICLE.READ_FULL_POST' | translate }}</span>
-            <svg lucideArrowRight class="w-3.5 h-3.5" aria-hidden="true"></svg>
+            <svg lucideExternalLink class="w-3.5 h-3.5" aria-hidden="true"></svg>
           </a>
 
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              (click)="emitFeedback('RELEVANT')"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
-              [class]="
-                effectiveFeedback() === 'RELEVANT'
-                  ? 'bg-bg-accent-subtle text-text-accent'
-                  : 'text-text-tertiary hover:text-text-primary hover:bg-bg-hover'
-              "
-              [attr.aria-pressed]="effectiveFeedback() === 'RELEVANT'"
-            >
-              <svg lucideThumbsUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.RELEVANT' | translate }}</span>
-            </button>
-
-            <button
-              type="button"
-              (click)="emitFeedback('CLICKBAIT')"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
-              [class]="
-                effectiveFeedback() === 'CLICKBAIT'
-                  ? 'bg-bg-danger-subtle text-text-danger'
-                  : 'text-text-tertiary hover:text-text-danger hover:bg-bg-danger-subtle'
-              "
-              [attr.aria-pressed]="effectiveFeedback() === 'CLICKBAIT'"
-            >
-              <svg lucideAlertTriangle class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.CLICKBAIT' | translate }}</span>
-            </button>
-
-            <button
-              type="button"
-              (click)="watchDiff.emit(article())"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-            >
-              <svg lucideEye class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.WATCH_DIFF' | translate }}</span>
-            </button>
-          </div>
-        </div>
-      </article>
-    }
-
-    <!-- MAGAZINE DENSITY -->
-    @if (density() === 'magazine') {
-      <article
-        class="relative rounded-2xl border border-border-default bg-bg-surface p-6 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group"
-        [class.opacity-100]="!isRead()"
-        [class.opacity-[0.64]]="isRead()"
-      >
-        <span
-          class="absolute left-0 top-6 bottom-6 w-[3px] rounded-r bg-emerald-500 transition-transform duration-base ease-exit origin-top"
-          [class.scale-y-0]="isRead()"
-          [class.scale-y-100]="!isRead()"
-        ></span>
-
-        <div class="flex items-center gap-2.5 mb-4 flex-wrap">
-          <app-source-mark
-            [name]="sourceName()"
-            [color]="brandColor()"
-            size="md"
-          ></app-source-mark>
-          <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
-          <span class="text-text-tertiary text-xs">•</span>
-          <time class="text-xs text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
-          <span class="text-text-tertiary text-xs">•</span>
-          <span class="inline-flex items-center gap-1 text-xs text-text-tertiary whitespace-nowrap">
-            <svg lucideClock class="w-3 h-3" aria-hidden="true"></svg>
+          <span class="text-[13px] text-text-tertiary whitespace-nowrap">
             {{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}
           </span>
-
-          @if (clusterExtraCount() > 0 && article().clusterId) {
-            <button
-              type="button"
-              (click)="openCluster.emit(article().clusterId)"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-xs font-medium hover:underline"
-            >
-              <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
-            </button>
-          }
-
-          <div class="ml-auto flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
-            <button
-              type="button"
-              (click)="toggleSave.emit(article())"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
-              [class.text-icon-accent]="isSaved()"
-              [title]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
-              [attr.aria-label]="isSaved() ? ('ARTICLE.REMOVE_SAVED' | translate) : ('ARTICLE.SAVE' | translate)"
-            >
-              <svg lucideBookmark class="w-4 h-4" [class.fill-current]="isSaved()"></svg>
-            </button>
-            <button
-              type="button"
-              (click)="markRead.emit(article())"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
-              [class.text-icon-accent]="isRead()"
-              [title]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
-              [attr.aria-label]="isRead() ? ('ARTICLE.MARK_UNREAD' | translate) : ('ARTICLE.MARK_READ' | translate)"
-            >
-              <svg lucideCheck class="w-4 h-4"></svg>
-            </button>
-            <a
-              [href]="articleUrl()"
-              [target]="openInNewTab() ? '_blank' : '_self'"
-              rel="noopener"
-              (click)="onOpen($event)"
-              class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
-              [title]="'ARTICLE.OPEN_EXTERNAL' | translate"
-              [attr.aria-label]="'ARTICLE.OPEN_EXTERNAL' | translate"
-            >
-              <svg lucideExternalLink class="w-4 h-4"></svg>
-            </a>
-          </div>
         </div>
+      </article>
 
-        <figure class="mb-5 rounded-xl overflow-hidden border border-border-default bg-bg-muted aspect-video relative flex items-center justify-center">
-          @if (article().imageUrl && !hasImageError()) {
-            <img
-              [src]="article().imageUrl"
-              [alt]="article().title"
-              (load)="imageLoaded.set(true)"
-              (error)="onImageError()"
-              loading="lazy"
-              decoding="async"
-              referrerpolicy="no-referrer"
-              class="w-full h-full object-cover media-fade"
-              [class.is-loaded]="imageLoaded()"
-            />
-          } @else {
-            <div class="flex flex-col items-center justify-center text-icon-tertiary gap-2">
-              <svg lucideNewspaper class="w-10 h-10 opacity-50"></svg>
+      <!-- Detached Intelligence Strip (Figma 55:3484) -->
+      @if (hasIntelligence() || manualStripOpen()) {
+        <div class="mt-2 rounded-2xl bg-bg-field border border-border-default px-[18px] py-3.5 flex flex-col gap-2.5">
+          @if (summaryLines().length > 0 || (clusterExtraCount() > 0 && article().clusterId)) {
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-text-accent">
+                  <svg lucideSparkles class="w-3.5 h-3.5 text-icon-accent shrink-0" aria-hidden="true"></svg>
+                  <span>{{ 'ARTICLE.EXTRACTIVE_SUMMARY' | translate }}</span>
+                </span>
+                @if (clusterExtraCount() > 0 && article().clusterId) {
+                  <button
+                    type="button"
+                    (click)="openCluster.emit(article().clusterId)"
+                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-xs font-medium hover:underline"
+                  >
+                    <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
+                    <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
+                  </button>
+                }
+              </div>
+
+              @if (summaryLines().length > 1) {
+                <button
+                  type="button"
+                  (click)="summaryExpanded.set(!summaryExpanded())"
+                  class="text-xs text-text-tertiary hover:text-text-primary inline-flex items-center gap-1"
+                  [attr.aria-expanded]="summaryExpanded()"
+                >
+                  @if (summaryExpanded()) {
+                    <svg lucideChevronUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+                  } @else {
+                    <svg lucideChevronDown class="w-3.5 h-3.5" aria-hidden="true"></svg>
+                  }
+                </button>
+              }
             </div>
           }
-        </figure>
 
-        <h2 class="text-editorial-headline-l font-serif leading-snug mb-3">
-          <a
-            [href]="articleUrl()"
-            [target]="openInNewTab() ? '_blank' : '_self'"
-            rel="noopener"
-            (click)="onOpen($event)"
-            class="transition-colors hover:text-text-accent"
-            [class]="isRead() ? 'text-text-secondary font-normal' : 'text-text-primary font-medium'"
-          >
-            {{ article().title }}
-          </a>
-        </h2>
-
-        @if (article().content) {
-          <p class="text-body text-text-secondary line-clamp-3 leading-relaxed">
-            {{ article().content }}
-          </p>
-        }
-
-        @if (summaryLines().length > 0) {
-          <div class="mt-4 rounded-xl bg-bg-muted border border-border-subtle px-4 py-3">
-            <button
-              type="button"
-              (click)="summaryExpanded.set(!summaryExpanded())"
-              class="w-full flex items-center justify-between gap-2 text-xs font-medium text-text-secondary hover:text-text-primary"
-            >
-              <span class="inline-flex items-center gap-1.5">
-                <svg lucideSparkles class="w-3.5 h-3.5 text-icon-accent" aria-hidden="true"></svg>
-                <span>{{ 'ARTICLE.EXTRACTIVE_SUMMARY' | translate }}</span>
-              </span>
-              @if (summaryExpanded()) {
-                <svg lucideChevronUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              } @else {
-                <svg lucideChevronDown class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              }
-            </button>
-            @if (summaryExpanded()) {
-              <ul class="mt-2 space-y-1 text-xs text-text-secondary list-disc pl-4">
-                @for (line of summaryLines(); track $index) {
+          @if (summaryLines().length > 0) {
+            <p class="text-[13px] leading-5 text-text-secondary">
+              "{{ summaryLines()[0] }}"
+            </p>
+            @if (summaryExpanded() && summaryLines().length > 1) {
+              <ul class="space-y-1 text-[13px] text-text-secondary list-disc pl-4">
+                @for (line of summaryLines().slice(1); track $index) {
                   <li>{{ line }}</li>
                 }
               </ul>
             }
-          </div>
-        }
+          }
 
-        @if (autoTags().length > 0 || entities().length > 0) {
-          <div class="mt-3 flex flex-wrap items-center gap-1.5">
-            @for (tag of autoTags(); track tag) {
-              <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-muted text-text-secondary text-[11px] font-medium">
-                #{{ tag }}
-              </span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            @if (autoTags().length > 0 || entities().length > 0) {
+              <div class="flex flex-wrap items-center gap-1.5">
+                @for (tag of autoTags(); track tag) {
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-sm bg-bg-muted text-text-secondary text-xs font-medium">
+                    #{{ tag }}
+                  </span>
+                }
+                @for (ent of entities(); track ent.text + ent.label) {
+                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-sm bg-bg-muted text-text-secondary text-xs font-medium">
+                    <span class="font-mono text-[11px] text-text-tertiary">{{ ent.label }}:</span>
+                    <span>{{ ent.text }}</span>
+                  </span>
+                }
+              </div>
             }
-            @for (ent of entities(); track ent.text + ent.label) {
-              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-accent-subtle text-text-accent text-[11px] font-medium">
-                <span>{{ ent.text }}</span>
-                <span class="text-[10px] opacity-75 font-mono">{{ ent.label }}</span>
-              </span>
-            }
-          </div>
-        }
 
-        <!-- Footer actions -->
-        <div class="mt-4 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
-          <a
-            [href]="articleUrl()"
-            [target]="openInNewTab() ? '_blank' : '_self'"
-            rel="noopener"
-            (click)="onOpen($event)"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-text-accent hover:underline"
-          >
-            <span>{{ 'ARTICLE.READ_FULL_POST' | translate }}</span>
-            <svg lucideArrowRight class="w-3.5 h-3.5" aria-hidden="true"></svg>
-          </a>
+            <div class="ml-auto flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                (click)="emitFeedback('RELEVANT')"
+                class="press inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium shadow-elevation-1 transition-colors"
+                [class.bg-bg-accent-subtle]="effectiveFeedback() === 'RELEVANT'"
+                [class.border-border-accent]="effectiveFeedback() === 'RELEVANT'"
+                [class.text-text-accent]="effectiveFeedback() === 'RELEVANT'"
+                [class.bg-bg-surface]="effectiveFeedback() !== 'RELEVANT'"
+                [class.border-border-default]="effectiveFeedback() !== 'RELEVANT'"
+                [class.text-text-primary]="effectiveFeedback() !== 'RELEVANT'"
+                [class.hover:bg-bg-hover]="effectiveFeedback() !== 'RELEVANT'"
+                [attr.aria-pressed]="effectiveFeedback() === 'RELEVANT'"
+              >
+                <svg lucideThumbsUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+                <span>{{ 'ARTICLE.RELEVANT' | translate }}</span>
+              </button>
 
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              (click)="emitFeedback('RELEVANT')"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
-              [class]="
-                effectiveFeedback() === 'RELEVANT'
-                  ? 'bg-bg-accent-subtle text-text-accent'
-                  : 'text-text-tertiary hover:text-text-primary hover:bg-bg-hover'
-              "
-              [attr.aria-pressed]="effectiveFeedback() === 'RELEVANT'"
-            >
-              <svg lucideThumbsUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.RELEVANT' | translate }}</span>
-            </button>
+              <button
+                type="button"
+                (click)="emitFeedback('CLICKBAIT')"
+                class="press inline-flex items-center gap-1.5 h-8 px-3 rounded-full border text-xs font-medium shadow-elevation-1 transition-colors"
+                [class.bg-bg-danger-subtle]="effectiveFeedback() === 'CLICKBAIT'"
+                [class.border-border-danger]="effectiveFeedback() === 'CLICKBAIT'"
+                [class.text-text-danger]="effectiveFeedback() === 'CLICKBAIT'"
+                [class.bg-bg-surface]="effectiveFeedback() !== 'CLICKBAIT'"
+                [class.border-border-default]="effectiveFeedback() !== 'CLICKBAIT'"
+                [class.text-text-primary]="effectiveFeedback() !== 'CLICKBAIT'"
+                [class.hover:bg-bg-danger-subtle]="effectiveFeedback() !== 'CLICKBAIT'"
+                [attr.aria-pressed]="effectiveFeedback() === 'CLICKBAIT'"
+              >
+                <svg lucideAlertTriangle class="w-3.5 h-3.5" aria-hidden="true"></svg>
+                <span>{{ 'ARTICLE.CLICKBAIT' | translate }}</span>
+              </button>
 
-            <button
-              type="button"
-              (click)="emitFeedback('CLICKBAIT')"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
-              [class]="
-                effectiveFeedback() === 'CLICKBAIT'
-                  ? 'bg-bg-danger-subtle text-text-danger'
-                  : 'text-text-tertiary hover:text-text-danger hover:bg-bg-danger-subtle'
-              "
-              [attr.aria-pressed]="effectiveFeedback() === 'CLICKBAIT'"
-            >
-              <svg lucideAlertTriangle class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.CLICKBAIT' | translate }}</span>
-            </button>
-
-            <button
-              type="button"
-              (click)="watchDiff.emit(article())"
-              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
-            >
-              <svg lucideEye class="w-3.5 h-3.5" aria-hidden="true"></svg>
-              <span>{{ 'ARTICLE.WATCH_DIFF' | translate }}</span>
-            </button>
+              <button
+                type="button"
+                (click)="watchDiff.emit(article())"
+                class="press inline-flex items-center gap-1.5 h-8 px-3 rounded-full border border-border-default bg-bg-surface text-xs font-medium text-text-primary shadow-elevation-1 hover:bg-bg-hover transition-colors"
+              >
+                <svg lucideEye class="w-3.5 h-3.5" aria-hidden="true"></svg>
+                <span>{{ 'ARTICLE.WATCH_DIFF' | translate }}</span>
+              </button>
+            </div>
           </div>
         </div>
-      </article>
+      }
     }
   `,
 })
 export class ArticleCardComponent {
   private translate = inject(TranslateService, { optional: true });
+  private apiBaseUrl = inject(API_BASE_URL, { optional: true }) ?? '/api';
 
   article = input.required<any>();
   density = input<ArticleDensity>('comfortable');
@@ -549,6 +394,7 @@ export class ArticleCardComponent {
   hasImageError = signal<boolean>(false);
   imageLoaded = signal<boolean>(false);
   summaryExpanded = signal<boolean>(false);
+  manualStripOpen = signal<boolean>(false);
 
   onImageError() {
     this.hasImageError.set(true);
@@ -563,6 +409,9 @@ export class ArticleCardComponent {
 
   articleUrl = computed(() => this.article().url || this.article().link || '#');
   sourceName = computed(() => this.article().source?.name || 'Feed');
+  sourceFavicon = computed(() =>
+    buildSourceFaviconUrl(this.article().source?.url || this.article().url, this.apiBaseUrl),
+  );
 
   effectiveFeedback = computed<ArticleFeedback>(() => {
     const explicit = this.feedback();
@@ -596,6 +445,14 @@ export class ArticleCardComponent {
     const count = Number(this.article().clusterCount ?? 0);
     return count > 1 ? count - 1 : 0;
   });
+
+  hasIntelligence = computed(
+    () =>
+      this.summaryLines().length > 0 ||
+      this.autoTags().length > 0 ||
+      this.entities().length > 0 ||
+      (this.clusterExtraCount() > 0 && Boolean(this.article().clusterId)),
+  );
 
   formattedTime = computed(() => {
     const pub = this.article().publishedAt;

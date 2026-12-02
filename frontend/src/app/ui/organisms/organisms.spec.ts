@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { SidebarComponent } from './sidebar.component';
 import { ModalComponent } from './modal.component';
 import { ToastHostComponent } from './toast-host.component';
@@ -56,7 +56,7 @@ describe('organisms', () => {
     mockStorage = {};
     await TestBed.configureTestingModule({
       providers: [
-        provideRouter([]),
+        provideRouter([{ path: '', component: SidebarComponent }, { path: 'reader', component: SidebarComponent }]),
         provideTranslateService({ lang: 'en' }),
         ToastService,
         {
@@ -78,7 +78,7 @@ describe('organisms', () => {
           provide: FeedsService,
           useValue: {
             stats: signal({ unreadCount: 7, savedCount: 1, sourcesCount: 2, tagsCount: 1, perTagCounts: [] }),
-            customFeeds: signal([{ id: 'cf-1', name: 'AI Digest' }]),
+            customFeeds: signal([{ id: 'cf-1', name: 'AI Digest', icon: 'cpu', color: '#10B981' }]),
             unreadNotificationsCount: signal(2),
             getStats: () => Promise.resolve(null),
             getCustomFeeds: () => Promise.resolve([]),
@@ -175,5 +175,26 @@ describe('organisms', () => {
     expect(bottomNav.textContent).toContain('Timeline');
     expect(bottomNav.textContent).toContain('Add source');
     expect(bottomNav.textContent).toContain('Settings');
+  });
+
+  it('sidebar renders external emerald indicator bar on active route without border-l', async () => {
+    const router = TestBed.inject(Router);
+    await router.navigateByUrl('/reader');
+
+    const fixture = TestBed.createComponent(SidebarComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const timelineLink = fixture.nativeElement.querySelector('aside a[href="/reader"]') as HTMLElement;
+    expect(timelineLink).toBeTruthy();
+    expect(timelineLink.classList.contains('bg-bg-selected')).toBe(true);
+    expect(timelineLink.classList.contains('border-l-[3px]')).toBe(false);
+
+    const indicator = timelineLink.querySelector('span.bg-bg-accent') as HTMLElement;
+    expect(indicator).toBeTruthy();
+
+    const customLink = fixture.nativeElement.querySelector('aside a[href="/feeds/cf-1"]') as HTMLElement;
+    expect(customLink?.querySelector('app-feed-icon svg[lucideCpu]')).toBeTruthy();
   });
 });

@@ -89,6 +89,7 @@ describe('DiscoverComponent', () => {
       deliveryMode: 'NOTICE',
       tags: undefined,
       isPrivate: false,
+      hideFromTimeline: false,
       selectors: undefined,
       apiConfig: {
         method: 'POST',

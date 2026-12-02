@@ -9,6 +9,8 @@ import {
 import { BadgeComponent } from '../atoms/badge.component';
 import { TagComponent } from '../atoms/tag.component';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { API_BASE_URL } from '../../core/api.token';
+import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
 
 @Component({
   selector: 'app-subscription-row',
@@ -30,6 +32,7 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
       <div class="flex items-center gap-4 min-w-0 flex-1">
         <app-source-mark
           [name]="title()"
+          [favicon]="faviconUrl()"
           size="lg"
         ></app-source-mark>
 
@@ -38,14 +41,13 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
             <h3 class="font-medium text-text-primary text-base truncate">
               {{ title() }}
             </h3>
-            <app-badge
-              [label]="isHealthy() ? ('COMMON.HEALTHY' | translate) : ('COMMON.ERROR' | translate)"
-              [tone]="isHealthy() ? 'accent' : 'danger'"
-              [dot]="true"
-            ></app-badge>
 
             @if (feed().isPaused) {
               <app-badge [label]="'FEED.PAUSED' | translate" tone="neutral"></app-badge>
+            }
+
+            @if (feed().hideFromTimeline) {
+              <app-badge [label]="'FEED.CUSTOM_FEEDS_ONLY' | translate" tone="info"></app-badge>
             }
 
             @if (sourceType() && sourceType() !== 'RSS') {
@@ -61,29 +63,15 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
             }
           </div>
 
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-tertiary">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-text-tertiary">
             <a
               [href]="feed().source?.url"
               target="_blank"
               rel="noopener"
-              class="truncate max-w-xs hover:text-text-primary hover:underline transition-colors"
+              class="truncate max-w-md hover:text-text-primary hover:underline transition-colors"
             >
               {{ feed().source?.url }}
             </a>
-            @if (lastFetchRelative()) {
-              <span>•</span>
-              <span class="whitespace-nowrap">{{ 'FEED.SYNCED_AGO' | translate: { time: lastFetchRelative() } }}</span>
-            }
-            @if (nextFetchTime()) {
-              <span>•</span>
-              <span class="whitespace-nowrap">{{ 'FEED.NEXT_FETCH' | translate }}: {{ nextFetchTime() }}</span>
-            }
-            @if (missesCount() > 0) {
-              <span>•</span>
-              <span class="text-text-danger whitespace-nowrap">
-                {{ 'FEED.CONSECUTIVE_MISSES' | translate: { count: missesCount() } }}
-              </span>
-            }
           </div>
 
           @if (feed().source?.lastError) {
@@ -94,7 +82,39 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
         </div>
       </div>
 
-      <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+      <div class="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 sm:text-right shrink-0">
+        @if (!isHealthy()) {
+          <app-badge
+            [label]="'FEED.FETCH_FAILED' | translate"
+            tone="danger"
+            [dot]="true"
+          ></app-badge>
+        } @else if (lastFetchRelative()) {
+          <app-badge
+            [label]="'FEED.SYNCED_AGO' | translate: { time: lastFetchRelative() }"
+            tone="accent"
+            [dot]="true"
+          ></app-badge>
+        } @else {
+          <app-badge
+            [label]="'COMMON.HEALTHY' | translate"
+            tone="accent"
+            [dot]="true"
+          ></app-badge>
+        }
+
+        @if (nextFetchTime()) {
+          <span class="text-xs text-text-tertiary whitespace-nowrap">
+            {{ 'FEED.NEXT_FETCH' | translate }}: {{ nextFetchTime() }}
+          </span>
+        } @else if (missesCount() > 0) {
+          <span class="text-xs text-text-danger whitespace-nowrap">
+            {{ 'FEED.CONSECUTIVE_MISSES' | translate: { count: missesCount() } }}
+          </span>
+        }
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
         <button
           type="button"
           (click)="refresh.emit(feed())"
@@ -128,6 +148,7 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
 })
 export class SubscriptionRowComponent {
   private translate = inject(TranslateService, { optional: true });
+  private apiBaseUrl = inject(API_BASE_URL, { optional: true }) ?? '/api';
 
   feed = input.required<any>();
 
@@ -136,6 +157,7 @@ export class SubscriptionRowComponent {
   delete = output<any>();
 
   title = computed(() => this.feed().customName || this.feed().source?.name || 'Unnamed Feed');
+  faviconUrl = computed(() => buildSourceFaviconUrl(this.feed().source?.url, this.apiBaseUrl));
   sourceType = computed(() => this.feed().source?.type as string | undefined);
   deliveryMode = computed(() => this.feed().source?.deliveryMode as string | undefined);
   missesCount = computed(() => Number(this.feed().source?.consecutiveMisses || 0));

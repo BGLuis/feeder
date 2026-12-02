@@ -79,7 +79,7 @@ import {
       }
 
       @if (loading() && !overview()) {
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
           <app-skeleton variant="row"></app-skeleton>
           <app-skeleton variant="row"></app-skeleton>
           <app-skeleton variant="row"></app-skeleton>
@@ -87,21 +87,21 @@ import {
         </div>
       } @else if (overview(); as data) {
         <!-- Service status & queue cards -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-8">
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
           <!-- MySQL Status -->
           <div
-            class="bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
+            class="min-w-0 bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
           >
             <div>
-              <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-4">
                 <div
-                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary"
+                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary shrink-0"
                 >
                   <svg lucideDatabase class="w-5 h-5"></svg>
                 </div>
                 <app-badge
                   [label]="data.db.status"
-                  [tone]="data.db.status === 'ok' || data.db.status === 'connected' ? 'accent' : 'danger'"
+                  [tone]="data.db.status === 'up' || data.db.status === 'ok' || data.db.status === 'connected' ? 'accent' : 'danger'"
                   [dot]="true"
                 ></app-badge>
               </div>
@@ -118,18 +118,18 @@ import {
 
           <!-- Redis Status -->
           <div
-            class="bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
+            class="min-w-0 bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
           >
             <div>
-              <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-4">
                 <div
-                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary"
+                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary shrink-0"
                 >
                   <svg lucideServer class="w-5 h-5"></svg>
                 </div>
                 <app-badge
                   [label]="data.redis.status"
-                  [tone]="data.redis.status === 'ok' || data.redis.status === 'connected' || data.redis.status === 'ready' ? 'accent' : 'warning'"
+                  [tone]="data.redis.status === 'up' || data.redis.status === 'ok' || data.redis.status === 'connected' || data.redis.status === 'ready' ? 'accent' : 'warning'"
                   [dot]="true"
                 ></app-badge>
               </div>
@@ -146,12 +146,12 @@ import {
 
           <!-- Scraper Worker -->
           <div
-            class="bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
+            class="min-w-0 bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
           >
             <div>
-              <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-4">
                 <div
-                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary"
+                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-secondary shrink-0"
                 >
                   <svg lucideCpu class="w-5 h-5"></svg>
                 </div>
@@ -176,12 +176,12 @@ import {
 
           <!-- ML & NLP Worker -->
           <div
-            class="bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
+            class="min-w-0 bg-bg-surface rounded-2xl border border-border-default p-6 flex flex-col justify-between shadow-elevation-1"
           >
             <div>
-              <div class="flex items-center justify-between mb-4">
+              <div class="flex items-center justify-between gap-2 flex-wrap mb-4">
                 <div
-                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-accent"
+                  class="w-11 h-11 rounded-xl bg-bg-muted flex items-center justify-center text-icon-accent shrink-0"
                 >
                   <svg lucideSparkles class="w-5 h-5"></svg>
                 </div>

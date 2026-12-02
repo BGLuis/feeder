@@ -26,25 +26,31 @@ export interface CodeTemplate {
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="flex flex-col w-full border border-border-default rounded-lg overflow-hidden bg-bg-surface">
-      <!-- Toolbar: Templates -->
-      <div class="flex items-center justify-between px-4 py-2 bg-bg-muted border-b border-border-default">
-        <span class="text-sm font-semibold text-text-secondary">
+    <div class="flex flex-col w-full border border-border-default rounded-xl overflow-hidden bg-bg-surface">
+      <!-- Toolbar: filename + inline template pill tabs -->
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-bg-muted border-b border-border-default">
+        <span class="text-xs font-mono font-medium text-text-secondary">
           {{ title }}
         </span>
-        
-        <div class="flex items-center gap-2" *ngIf="templates.length > 0">
-          <label class="text-xs text-text-tertiary">Templates:</label>
-          <select 
-            class="text-sm bg-bg-field text-text-primary border border-border-default rounded-md px-2 py-1 outline-none focus:border-border-focus focus:shadow-focus-ring"
-            (change)="applyTemplate($event)"
-          >
-            <option value="">-- Select --</option>
-            <option *ngFor="let tpl of templates; let i = index" [value]="i">
-              {{ tpl.name }}
-            </option>
-          </select>
-        </div>
+
+        @if (templates.length > 0) {
+          <div class="inline-flex items-center flex-wrap gap-1 rounded-lg bg-bg-surface p-0.5 border border-border-subtle">
+            @for (tpl of templates; track tpl.name; let i = $index) {
+              <button
+                type="button"
+                (click)="applyTemplateByIndex(i)"
+                class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:shadow-focus-ring"
+                [class]="
+                  selectedTemplateIndex === i
+                    ? 'bg-bg-selected text-text-primary'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+                "
+              >
+                {{ tpl.name }}
+              </button>
+            }
+          </div>
+        }
       </div>
 
       <!-- Editor Container -->
@@ -57,13 +63,15 @@ export interface CodeTemplate {
 export class CodeEditorComponent implements OnInit, OnDestroy, OnChanges {
   @ViewChild('editorContainer', { static: true }) editorContainer!: ElementRef;
 
-  @Input() title: string = 'Code Editor';
+  @Input() title: string = 'selectors.json';
   @Input() height: string = '400px';
   @Input() language: string = 'json';
   @Input() code: string = '';
   @Input() templates: CodeTemplate[] = [];
 
   @Output() codeChange = new EventEmitter<string>();
+
+  selectedTemplateIndex: number | null = null;
 
   private editor: any;
   private monaco: any;
@@ -117,17 +125,23 @@ export class CodeEditorComponent implements OnInit, OnDestroy, OnChanges {
     }
   }
 
-  applyTemplate(event: any) {
-    const index = event.target.value;
-    if (index === '') return;
-    
+  applyTemplateByIndex(index: number) {
     const template = this.templates[index];
-    if (template) {
-      this.code = template.code;
-      if (this.editor) {
-        this.editor.setValue(template.code);
-      }
-      this.codeChange.emit(template.code);
+    if (!template) return;
+    this.selectedTemplateIndex = index;
+    this.code = template.code;
+    if (this.editor) {
+      this.editor.setValue(template.code);
+    }
+    this.codeChange.emit(template.code);
+  }
+
+  applyTemplate(event: any) {
+    const raw = event?.target?.value;
+    if (raw === '' || raw === undefined || raw === null) return;
+    const index = Number(raw);
+    if (!Number.isNaN(index)) {
+      this.applyTemplateByIndex(index);
     }
   }
 

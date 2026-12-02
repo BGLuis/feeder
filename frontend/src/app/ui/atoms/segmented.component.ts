@@ -32,7 +32,7 @@ export interface SegmentOption {
   ],
   template: `
     <div
-      class="inline-flex items-center rounded-lg bg-bg-muted p-0.5 border border-border-subtle"
+      class="inline-flex items-center gap-1 rounded-full bg-bg-muted p-1 border border-border-subtle"
       role="group"
       [attr.aria-label]="ariaLabel()"
     >
@@ -42,12 +42,8 @@ export interface SegmentOption {
           (click)="value.set(opt.value)"
           [attr.aria-pressed]="value() === opt.value"
           [attr.aria-label]="opt.ariaLabel || opt.label || opt.icon"
-          class="relative flex items-center justify-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-all select-none focus-visible:outline-none focus-visible:shadow-focus-ring"
-          [class]="
-            value() === opt.value
-              ? 'bg-bg-segment-selected text-text-primary shadow-elevation-1'
-              : 'text-text-secondary hover:text-text-primary'
-          "
+          [title]="opt.ariaLabel || opt.label || ''"
+          [class]="buttonClass(opt)"
         >
           @if (opt.icon) {
             @switch (opt.icon) {
@@ -89,4 +85,13 @@ export class SegmentedComponent {
   options = input.required<SegmentOption[]>();
   value = model<any>();
   ariaLabel = input<string>('Segmented options');
+
+  buttonClass(opt: SegmentOption) {
+    const padding = opt.label ? 'px-3' : 'w-8 px-0';
+    const active =
+      this.value() === opt.value
+        ? 'bg-bg-segment-selected text-text-primary shadow-elevation-1'
+        : 'text-text-secondary hover:text-text-primary';
+    return `relative flex items-center justify-center gap-1.5 h-7 rounded-full ${padding} text-xs font-medium whitespace-nowrap transition-all select-none focus-visible:outline-none focus-visible:shadow-focus-ring ${active}`;
+  }
 }

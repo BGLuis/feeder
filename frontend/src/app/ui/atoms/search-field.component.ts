@@ -19,20 +19,21 @@ import { LucideSearch, LucideX } from '@lucide/angular';
         [(ngModel)]="value"
         (keydown.escape)="clear()"
         [disabled]="disabled()"
-        class="w-full h-10 pl-9 pr-10 rounded-lg border border-border-default bg-bg-field text-text-primary placeholder:text-text-tertiary text-sm transition-colors focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:opacity-50 disabled:cursor-not-allowed"
+        [attr.aria-label]="ariaLabel() || placeholder()"
+        [class]="inputClasses()"
       />
       @if (value()) {
         <button
           type="button"
           (click)="clear()"
-          class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
+          class="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
           aria-label="Limpar pesquisa"
         >
           <svg lucideX class="w-3.5 h-3.5"></svg>
         </button>
       } @else if (showShortcut()) {
         <kbd
-          class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center px-1.5 py-0.5 rounded border border-border-subtle bg-bg-muted text-[11px] font-mono text-text-tertiary select-none"
+          class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 hidden sm:inline-flex items-center px-1.5 py-px rounded-sm bg-bg-muted text-xs font-mono text-text-tertiary select-none"
         >/</kbd>
       }
     </div>
@@ -43,8 +44,15 @@ export class SearchFieldComponent {
 
   value = model<string>('');
   placeholder = input<string>('Search...');
+  ariaLabel = input<string>('');
   disabled = input<boolean>(false);
   showShortcut = input<boolean>(true);
+  pill = input<boolean>(true);
+
+  inputClasses() {
+    const shape = this.pill() ? 'h-9 rounded-full' : 'h-10 rounded-lg';
+    return `w-full pl-9 pr-9 ${shape} border border-border-default bg-bg-surface text-text-primary placeholder:text-text-tertiary text-[13px] transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
+  }
 
   clear() {
     this.value.set('');

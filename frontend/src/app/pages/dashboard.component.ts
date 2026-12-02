@@ -8,11 +8,25 @@ import {
   ElementRef,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FeedsService, FeedSubscription, FeedStats } from '../core/services/feeds.service';
+import {
+  FeedsService,
+  FeedSubscription,
+  FeedStats,
+  DeliveryMode,
+} from '../core/services/feeds.service';
 import { IntelligenceService, TrendingTopic } from '../core/services/intelligence.service';
+import { AuthService } from '../core/auth.service';
 import { ToastService } from '../core/services/toast.service';
 import { RouterLink } from '@angular/router';
-import { LucidePlus, LucideFlame, LucideLayers, LucideArrowUpRight } from '@lucide/angular';
+import {
+  LucidePlus,
+  LucideTrendingUp,
+  LucideSearch,
+  LucideLayers,
+  LucideEye,
+  LucideBell,
+  LucideServer,
+} from '@lucide/angular';
 import { PageHeaderComponent } from '../ui/molecules/page-header.component';
 import { StatCardComponent } from '../ui/molecules/stat-card.component';
 import { SubscriptionRowComponent } from '../ui/molecules/subscription-row.component';
@@ -23,6 +37,8 @@ import { ChipComponent } from '../ui/atoms/chip.component';
 import { TagComponent } from '../ui/atoms/tag.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
 import { BadgeComponent } from '../ui/atoms/badge.component';
+import { InputComponent } from '../ui/atoms/input.component';
+import { ToggleComponent } from '../ui/atoms/toggle.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
 import { ModalComponent } from '../ui/organisms/modal.component';
 import { CodeEditorComponent, CodeTemplate } from '../ui/atoms/code-editor.component';
@@ -35,9 +51,12 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
     CommonModule,
     RouterLink,
     LucidePlus,
-    LucideFlame,
+    LucideTrendingUp,
+    LucideSearch,
     LucideLayers,
-    LucideArrowUpRight,
+    LucideEye,
+    LucideBell,
+    LucideServer,
     PageHeaderComponent,
     StatCardComponent,
     SubscriptionRowComponent,
@@ -48,6 +67,8 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
     TagComponent,
     ButtonComponent,
     BadgeComponent,
+    InputComponent,
+    ToggleComponent,
     AlertComponent,
     ModalComponent,
     CodeEditorComponent,
@@ -57,20 +78,14 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
     <div class="max-w-6xl mx-auto">
       <!-- Page Header -->
       <app-page-header
-        [title]="'DASHBOARD.TITLE' | translate"
+        [title]="greetingTitle()"
         [subtitle]="
           loading()
             ? ('DASHBOARD.LOADING_SUBTITLE' | translate)
-            : ('DASHBOARD.SUBTITLE' | translate: { sources: sourcesCount(), tags: tagsCount() })
+            : ('DASHBOARD.SUBTITLE_WITH_UNREAD' | translate: { unread: unreadCount(), sources: sourcesCount(), tags: tagsCount() })
         "
       >
-        <div actions class="flex flex-wrap items-center gap-2.5">
-          <a routerLink="/feeds/new">
-            <app-button variant="secondary" size="md">
-              <svg lucideLayers class="w-4 h-4"></svg>
-              <span>{{ 'DASHBOARD.NEW_CUSTOM_FEED' | translate }}</span>
-            </app-button>
-          </a>
+        <div actions>
           <a routerLink="/discover">
             <app-button variant="primary" size="md">
               <svg lucidePlus class="w-4 h-4"></svg>
@@ -81,80 +96,113 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
       </app-page-header>
 
       <!-- 4 Stat Cards -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5 mb-10">
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-5 mb-8">
         <app-stat-card
           [label]="'DASHBOARD.STAT_UNREAD_TODAY' | translate"
           [value]="loading() ? '—' : unreadCount()"
+          icon="newspaper"
+          [delta]="!loading() ? ('DASHBOARD.STAT_UNREAD_SUB' | translate) : undefined"
           link="/reader"
+          [queryParams]="{ view: 'unread' }"
           [linkText]="'DASHBOARD.OPEN_TIMELINE' | translate"
           emphasis="highlight"
-          [description]="'DASHBOARD.STAT_UNREAD_DESC' | translate"
         ></app-stat-card>
 
         <app-stat-card
           [label]="'DASHBOARD.STAT_ACTIVE_SUBS' | translate"
           [value]="loading() ? '—' : sourcesCount()"
+          icon="rss"
+          [delta]="!loading() ? ('DASHBOARD.STAT_SUBS_SUB' | translate) : undefined"
           link="/discover"
-          [linkText]="'DASHBOARD.ADD_ANOTHER_SOURCE' | translate"
-          [description]="'DASHBOARD.STAT_ACTIVE_SUBS_DESC' | translate"
+          [linkText]="'DASHBOARD.MANAGE_FEEDS' | translate"
         ></app-stat-card>
 
         <app-stat-card
           [label]="'DASHBOARD.STAT_TAGS' | translate"
           [value]="loading() ? '—' : tagsCount()"
+          icon="tag"
+          [delta]="!loading() && tagsSummary() ? tagsSummary() : undefined"
           link="/reader"
-          [linkText]="'DASHBOARD.FILTER_TIMELINE' | translate"
-          [description]="'DASHBOARD.STAT_TAGS_DESC' | translate"
+          [linkText]="'DASHBOARD.FILTER_ACTION' | translate"
         ></app-stat-card>
 
         <app-stat-card
           [label]="'DASHBOARD.STAT_SAVED' | translate"
           [value]="loading() ? '—' : savedCount()"
+          icon="bookmark"
+          [delta]="!loading() ? ('DASHBOARD.STAT_SAVED_SUB' | translate) : undefined"
           link="/reader"
+          [queryParams]="{ view: 'saved' }"
           [linkText]="'DASHBOARD.VIEW_SAVED' | translate"
-          [description]="'DASHBOARD.STAT_SAVED_DESC' | translate"
         ></app-stat-card>
+      </div>
+
+      <!-- Mobile Quick Shortcuts (Watchlist, Alerts, Custom Feeds, Admin) -->
+      <div class="md:hidden grid grid-cols-2 gap-2.5 mb-8">
+        <a
+          routerLink="/watchlist"
+          class="flex items-center gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-default text-sm font-medium text-text-primary hover:border-border-strong"
+        >
+          <svg lucideEye class="w-4 h-4 text-icon-accent shrink-0" aria-hidden="true"></svg>
+          <span class="truncate">{{ 'NAV.WATCHLIST' | translate }}</span>
+        </a>
+        <a
+          routerLink="/alerts"
+          class="flex items-center gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-default text-sm font-medium text-text-primary hover:border-border-strong"
+        >
+          <svg lucideBell class="w-4 h-4 text-icon-accent shrink-0" aria-hidden="true"></svg>
+          <span class="truncate">{{ 'NAV.ALERTS' | translate }}</span>
+        </a>
+        <a
+          routerLink="/feeds/new"
+          class="flex items-center gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-default text-sm font-medium text-text-primary hover:border-border-strong"
+        >
+          <svg lucideLayers class="w-4 h-4 text-icon-secondary shrink-0" aria-hidden="true"></svg>
+          <span class="truncate">{{ 'NAV.NEW_FEED' | translate }}</span>
+        </a>
+        @if (authService?.isAdmin?.()) {
+          <a
+            routerLink="/admin"
+            class="flex items-center gap-2.5 p-3 rounded-xl bg-bg-surface border border-border-default text-sm font-medium text-text-primary hover:border-border-strong"
+          >
+            <svg lucideServer class="w-4 h-4 text-icon-secondary shrink-0" aria-hidden="true"></svg>
+            <span class="truncate">{{ 'NAV.ADMIN' | translate }}</span>
+          </a>
+        }
       </div>
 
       <!-- Trending Now Burst Strip -->
       @if (trending().length > 0) {
         <section class="mb-10">
-          <div class="flex items-center justify-between gap-4 mb-4">
-            <div class="flex items-center gap-2">
-              <svg lucideFlame class="w-5 h-5 text-icon-accent" aria-hidden="true"></svg>
-              <h2 class="text-heading-h2 font-medium text-text-primary tracking-tight">
-                {{ 'DASHBOARD.TRENDING_NOW' | translate }}
-              </h2>
-            </div>
-            <a
-              routerLink="/reader"
-              [queryParams]="{ trending: '1' }"
-              class="text-xs font-medium text-text-accent hover:underline inline-flex items-center gap-1"
-            >
-              <span>{{ 'DASHBOARD.VIEW_TRENDING_TIMELINE' | translate }}</span>
-              <svg lucideArrowUpRight class="w-3.5 h-3.5"></svg>
-            </a>
+          <div class="flex flex-wrap items-center gap-2.5 mb-4">
+            <h2 class="text-heading-h2 font-medium text-text-primary tracking-tight">
+              {{ 'DASHBOARD.TRENDING_NOW' | translate }}
+            </h2>
+            <app-badge
+              [label]="'DASHBOARD.ZSCORE_BURST' | translate"
+              tone="accent"
+              [dot]="true"
+            ></app-badge>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
             @for (topic of trending().slice(0, 4); track topic.term) {
               <a
                 routerLink="/reader"
                 [queryParams]="{ search: topic.term }"
                 class="rounded-2xl border border-border-default bg-bg-surface p-4 hover:border-border-strong hover:shadow-elevation-2 transition-all flex flex-col justify-between gap-3 group"
               >
-                <div class="flex items-start justify-between gap-2">
-                  <span class="text-heading-h3 font-medium text-text-primary group-hover:text-text-accent transition-colors truncate">
-                    {{ topic.term }}
+                <div class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-text-accent">
+                  <svg lucideTrendingUp class="w-3.5 h-3.5 shrink-0" aria-hidden="true"></svg>
+                  <span class="truncate">
+                    {{ 'DASHBOARD.BURST_AVG' | translate: { multiplier: topic.burstMultiplier.toFixed(1) } }}
                   </span>
-                  <app-badge
-                    [label]="topic.burstMultiplier.toFixed(1) + '×'"
-                    tone="accent"
-                  ></app-badge>
                 </div>
-                <div class="flex items-center justify-between text-xs text-text-tertiary">
-                  <span>{{ 'DASHBOARD.TRENDING_SOURCES' | translate: { count: topic.sourcesCount } }}</span>
-                  <span class="font-mono">z={{ topic.zScore.toFixed(1) }}</span>
+                <div class="text-base font-medium text-text-primary group-hover:text-text-accent transition-colors truncate">
+                  {{ topic.term }}
+                </div>
+                <div class="text-xs text-text-tertiary">
+                  {{ 'DASHBOARD.TRENDING_SOURCES' | translate: { count: topic.sourcesCount } }}
                 </div>
               </a>
             }
@@ -163,14 +211,16 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
       }
 
       <!-- Your Sources Section -->
-      <div class="space-y-6">
+      <div class="space-y-5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div class="flex items-center gap-2.5">
+          <div class="flex items-baseline gap-2.5">
             <h2 class="text-heading-h2 font-medium text-text-primary tracking-tight">
               {{ 'DASHBOARD.YOUR_SOURCES' | translate }}
             </h2>
             @if (!loading()) {
-              <app-badge [label]="String(feeds().length)" tone="neutral"></app-badge>
+              <span class="text-sm font-medium text-text-tertiary tabular-nums">
+                {{ feeds().length }}
+              </span>
             }
           </div>
 
@@ -182,31 +232,66 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           </div>
         </div>
 
-        <!-- Tag Chips -->
+        <!-- Tag Chips (clean horizontal rail + expandable/searchable filter) -->
         @if (tags().length > 0) {
-          <div
-            #tagContainer
-            (mousedown)="startDrag($event)"
-            (mouseleave)="stopDrag()"
-            (mouseup)="stopDrag()"
-            (mousemove)="onDrag($event)"
-            class="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-hide cursor-grab active:cursor-grabbing select-none"
-          >
-            <app-chip
-              [label]="'COMMON.ALL' | translate"
-              [count]="feeds().length"
-              [selected]="selectedTag() === null"
-              (click)="selectedTag.set(null)"
-            ></app-chip>
-
-            @for (tag of tags(); track tag) {
-              <app-chip
-                [label]="tag"
-                [count]="tagCount(tag)"
-                [selected]="selectedTag() === tag"
-                (click)="selectedTag.set(tag)"
-              ></app-chip>
+          <div class="flex flex-col gap-2">
+            @if (tagFilterOpen() || tagSearch()) {
+              <div class="w-full sm:w-64">
+                <app-search-field
+                  [(value)]="tagSearch"
+                  [placeholder]="'DASHBOARD.FILTER_TAGS' | translate"
+                  [showShortcut]="false"
+                ></app-search-field>
+              </div>
             }
+
+            <div
+              #tagContainer
+              (mousedown)="startDrag($event)"
+              (mouseleave)="stopDrag()"
+              (mouseup)="stopDrag()"
+              (mousemove)="onDrag($event)"
+              class="flex items-center gap-2 pb-1 select-none"
+              [class]="tagsExpanded() ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide cursor-grab active:cursor-grabbing'"
+            >
+              <app-chip
+                [label]="'COMMON.ALL' | translate"
+                [count]="feeds().length"
+                [selected]="selectedTag() === null"
+                (click)="selectedTag.set(null)"
+              ></app-chip>
+
+              @for (tag of filteredTags(); track tag) {
+                <app-chip
+                  [label]="tag"
+                  [count]="tagCount(tag)"
+                  [selected]="selectedTag() === tag"
+                  (click)="selectedTag.set(tag)"
+                ></app-chip>
+              }
+
+              <button
+                type="button"
+                (click)="tagFilterOpen.set(!tagFilterOpen())"
+                [title]="'DASHBOARD.FILTER_TAGS' | translate"
+                [attr.aria-label]="'DASHBOARD.FILTER_TAGS' | translate"
+                class="w-7 h-7 rounded-full border border-border-default bg-bg-surface text-icon-tertiary hover:text-text-primary hover:border-border-strong flex items-center justify-center shrink-0 transition-colors"
+                [class.border-border-accent]="tagFilterOpen() || tagSearch()"
+                [class.text-text-accent]="tagFilterOpen() || tagSearch()"
+              >
+                <svg lucideSearch class="w-3.5 h-3.5"></svg>
+              </button>
+
+              @if (tags().length > 4) {
+                <button
+                  type="button"
+                  (click)="tagsExpanded.set(!tagsExpanded())"
+                  class="text-xs font-medium text-text-accent hover:underline whitespace-nowrap shrink-0 px-1"
+                >
+                  {{ tagsExpanded() ? ('COMMON.CLOSE' | translate) : ('DASHBOARD.SHOW_ALL_SOURCES' | translate) }}
+                </button>
+              }
+            </div>
           </div>
         }
 
@@ -272,18 +357,14 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
     >
       <div class="flex flex-col gap-5 py-2">
         <!-- Feed Name -->
-        <div class="flex flex-col gap-1.5">
-          <label for="edit-feed-name" class="text-label text-text-primary">
-            {{ 'DASHBOARD.SOURCE_NAME' | translate }}
-          </label>
-          <input
-            id="edit-feed-name"
-            #editNameInput
-            type="text"
-            [value]="editingFeed()?.customName || editingFeed()?.source?.name || ''"
-            class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors"
-          />
-        </div>
+        <app-input
+          #editNameInput
+          inputId="edit-feed-name"
+          type="text"
+          size="md"
+          [label]="'DASHBOARD.SOURCE_NAME' | translate"
+          [value]="editingFeed()?.customName || editingFeed()?.source?.name || ''"
+        ></app-input>
 
         <!-- Tags Input -->
         <div class="flex flex-col gap-1.5">
@@ -294,7 +375,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
             </span>
           </label>
           <div
-            class="flex flex-wrap items-center gap-2 p-2 bg-bg-field border border-border-default rounded-lg min-h-[44px] focus-within:border-border-focus focus-within:shadow-focus-ring transition-colors"
+            class="flex flex-wrap items-center gap-2 p-2 bg-bg-field border border-border-default rounded-lg min-h-[44px] max-h-32 overflow-y-auto focus-within:border-border-focus focus-within:shadow-focus-ring transition-colors"
           >
             @for (tag of editCurrentTags(); track tag) {
               <app-tag
@@ -308,36 +389,49 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
               id="edit-feed-tags"
               type="text"
               #editTagsInput
+              (input)="editTagSearch.set(editTagsInput.value)"
               (keydown.enter)="
                 $event.preventDefault();
                 addEditTag(editTagsInput.value);
-                editTagsInput.value = ''
+                editTagsInput.value = '';
+                editTagSearch.set('')
               "
               (keydown.comma)="
                 $event.preventDefault();
                 addEditTag(editTagsInput.value);
-                editTagsInput.value = ''
+                editTagsInput.value = '';
+                editTagSearch.set('')
               "
-              (blur)="addEditTag(editTagsInput.value); editTagsInput.value = ''"
+              (blur)="addEditTag(editTagsInput.value); editTagsInput.value = ''; editTagSearch.set('')"
               [placeholder]="'DASHBOARD.ADD_TAG_PLACEHOLDER' | translate"
               class="flex-1 min-w-[100px] bg-transparent border-none focus:outline-none text-text-primary placeholder:text-text-tertiary text-sm px-1 py-0.5"
             />
           </div>
+          @if (filteredEditSuggestedTags().length > 0) {
+            <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pt-1">
+              @for (sTag of filteredEditSuggestedTags(); track sTag) {
+                <button
+                  type="button"
+                  (mousedown)="$event.preventDefault(); addEditTag(sTag); editTagSearch.set('')"
+                  class="px-2 py-0.5 rounded-md text-xs bg-bg-muted text-text-secondary hover:text-text-primary hover:bg-bg-hover border border-border-subtle whitespace-nowrap"
+                >
+                  + {{ sTag }}
+                </button>
+              }
+            </div>
+          }
         </div>
 
         <!-- Source URL -->
-        <div class="flex flex-col gap-1.5">
-          <label for="edit-feed-source-url" class="text-label text-text-primary">
-            {{ 'DASHBOARD.SOURCE_URL' | translate }}
-          </label>
-          <input
-            id="edit-feed-source-url"
-            #editUrlInput
-            type="text"
-            [value]="editingFeed()?.source?.url || ''"
-            class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary font-mono text-xs focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors"
-          />
-        </div>
+        <app-input
+          #editUrlInput
+          inputId="edit-feed-source-url"
+          type="text"
+          size="md"
+          [monospace]="true"
+          [label]="'DASHBOARD.SOURCE_URL' | translate"
+          [value]="editingFeed()?.source?.url || ''"
+        ></app-input>
 
         <!-- Advanced Selectors -->
         <div class="flex flex-col gap-1.5">
@@ -355,6 +449,57 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           ></app-code-editor>
           <p class="text-xs text-text-tertiary">{{ 'DASHBOARD.SELECTORS_HINT' | translate }}</p>
         </div>
+
+        <!-- Delivery Mode & Pause -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border-subtle">
+          <div class="flex flex-col gap-1.5">
+            <label for="edit-feed-delivery-mode" class="text-label text-text-primary">
+              {{ 'DASHBOARD.DELIVERY_MODE' | translate }}
+            </label>
+            <select
+              id="edit-feed-delivery-mode"
+              [value]="editDeliveryMode()"
+              (change)="onEditDeliveryModeChange($event)"
+              class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors"
+            >
+              <option value="INDIVIDUAL">{{ 'DASHBOARD.DELIVERY_INDIVIDUAL' | translate }}</option>
+              <option value="DIGEST">{{ 'DASHBOARD.DELIVERY_DIGEST' | translate }}</option>
+              <option value="NOTICE">{{ 'DASHBOARD.DELIVERY_NOTICE' | translate }}</option>
+            </select>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-bg-field border border-border-default">
+            <div class="min-w-0">
+              <span class="text-sm font-medium text-text-primary block">
+                {{ 'DASHBOARD.PAUSE_SYNC' | translate }}
+              </span>
+              <span class="text-xs text-text-tertiary">
+                {{ 'DASHBOARD.PAUSE_SYNC_DESC' | translate }}
+              </span>
+            </div>
+            <app-toggle
+              [checked]="editIsPaused()"
+              [label]="'DASHBOARD.PAUSE_SYNC' | translate"
+              (checkedChange)="editIsPaused.set($event)"
+            ></app-toggle>
+          </div>
+
+          <div class="sm:col-span-2 flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-bg-field border border-border-default">
+            <div class="min-w-0">
+              <span class="text-sm font-medium text-text-primary block">
+                {{ 'DASHBOARD.HIDE_FROM_TIMELINE' | translate }}
+              </span>
+              <span class="text-xs text-text-tertiary">
+                {{ 'DASHBOARD.HIDE_FROM_TIMELINE_DESC' | translate }}
+              </span>
+            </div>
+            <app-toggle
+              [checked]="editHideFromTimeline()"
+              [label]="'DASHBOARD.HIDE_FROM_TIMELINE' | translate"
+              (checkedChange)="editHideFromTimeline.set($event)"
+            ></app-toggle>
+          </div>
+        </div>
       </div>
 
       <div footer class="flex items-center gap-3">
@@ -362,7 +507,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           {{ 'COMMON.CANCEL' | translate }}
         </app-button>
         <app-button
-          (click)="saveEdit(editNameInput.value, editUrlInput.value, tempSelectorsJson)"
+          (click)="saveEdit(editNameInput.value(), editUrlInput.value(), tempSelectorsJson)"
           [disabled]="isSaving()"
           variant="primary"
           size="md"
@@ -385,6 +530,7 @@ export class DashboardComponent implements OnInit {
 
   private feedsService = inject(FeedsService);
   private intelligenceService = inject(IntelligenceService, { optional: true });
+  authService = inject(AuthService, { optional: true });
   private toast = inject(ToastService);
   private translate = inject(TranslateService);
 
@@ -395,6 +541,9 @@ export class DashboardComponent implements OnInit {
   error = signal<string | null>(null);
   selectedTag = signal<string | null>(null);
   searchQuery = signal('');
+  tagSearch = signal('');
+  tagsExpanded = signal(false);
+  tagFilterOpen = signal(false);
 
   editingFeed = signal<FeedSubscription | null>(null);
   isSaving = signal(false);
@@ -406,6 +555,25 @@ export class DashboardComponent implements OnInit {
 
   tempSelectorsJson = '';
   editCurrentTags = signal<string[]>([]);
+  editTagSearch = signal('');
+  editDeliveryMode = signal<DeliveryMode>('INDIVIDUAL');
+  editIsPaused = signal(false);
+  editHideFromTimeline = signal(false);
+
+  greetingTitle = computed(() => {
+    const user = this.authService?.currentUser?.();
+    const rawName = user?.name?.trim() || user?.email?.split('@')[0];
+    if (!rawName) return this.t('DASHBOARD.TITLE', 'Overview');
+    const firstName = rawName.split(/\s+/)[0];
+    const hour = new Date().getHours();
+    const key =
+      hour < 12
+        ? 'DASHBOARD.GREETING_MORNING'
+        : hour < 18
+          ? 'DASHBOARD.GREETING_AFTERNOON'
+          : 'DASHBOARD.GREETING_EVENING';
+    return this.t(key, `Good morning, ${firstName}`, { name: firstName });
+  });
 
   selectorTemplates: CodeTemplate[] = [
     { name: 'Standard RSS (Clear)', code: '' },
@@ -424,6 +592,23 @@ export class DashboardComponent implements OnInit {
       this.feeds().flatMap((f) => (f.tags && f.tags.length > 0 ? f.tags : ['default'])),
     );
     return Array.from(allTags).sort();
+  });
+
+  tagsSummary = computed(() => this.tags().slice(0, 3).join(' · '));
+
+  filteredTags = computed(() => {
+    const q = this.tagSearch().trim().toLowerCase();
+    const list = this.tags();
+    if (!q) return list;
+    return list.filter((t) => t.toLowerCase().includes(q));
+  });
+
+  filteredEditSuggestedTags = computed(() => {
+    const current = new Set(this.editCurrentTags());
+    const q = this.editTagSearch().trim().toLowerCase();
+    return this.tags()
+      .filter((t) => !current.has(t))
+      .filter((t) => !q || t.toLowerCase().includes(q));
   });
 
   sourcesCount = computed(() => this.stats()?.sourcesCount ?? this.feeds().length);
@@ -536,6 +721,16 @@ export class DashboardComponent implements OnInit {
     this.editingFeed.set(feed);
     this.tempSelectorsJson = this.getSelectorsJson(feed);
     this.editCurrentTags.set(feed.tags && feed.tags.length > 0 ? feed.tags : ['default']);
+    this.editDeliveryMode.set(feed.source?.deliveryMode || 'INDIVIDUAL');
+    this.editIsPaused.set(Boolean(feed.isPaused));
+    this.editHideFromTimeline.set(Boolean(feed.hideFromTimeline));
+  }
+
+  onEditDeliveryModeChange(event: Event) {
+    const val = (event.target as HTMLSelectElement).value as DeliveryMode;
+    if (val === 'INDIVIDUAL' || val === 'DIGEST' || val === 'NOTICE') {
+      this.editDeliveryMode.set(val);
+    }
   }
 
   closeEditModal() {
@@ -593,6 +788,9 @@ export class DashboardComponent implements OnInit {
         tags: tagsArray.length > 0 ? tagsArray : ['default'],
         url: newUrl,
         selectors: selectorsObj,
+        isPaused: this.editIsPaused(),
+        hideFromTimeline: this.editHideFromTimeline(),
+        deliveryMode: this.editDeliveryMode(),
       });
       await this.loadFeeds();
       this.closeEditModal();

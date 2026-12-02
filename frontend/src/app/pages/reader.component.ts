@@ -23,18 +23,18 @@ import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/services/toast.service';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
-import { LucideRefreshCw, LucideFlame, LucideLayers, LucideExternalLink } from '@lucide/angular';
+import { LucideRefreshCw, LucideFlame, LucideLayers, LucideExternalLink, LucideSearch } from '@lucide/angular';
 import { PageHeaderComponent } from '../ui/molecules/page-header.component';
 import { ArticleCardComponent, ArticleDensity } from '../ui/molecules/article-card.component';
 import { DigestBatchCardComponent } from '../ui/molecules/digest-batch-card.component';
 import { UpdateNoticeCardComponent } from '../ui/molecules/update-notice-card.component';
 import { EmptyStateComponent } from '../ui/molecules/empty-state.component';
 import { SkeletonComponent } from '../ui/molecules/skeleton.component';
+import { BadgeComponent } from '../ui/atoms/badge.component';
 import { SearchFieldComponent } from '../ui/atoms/search-field.component';
 import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.component';
 import { ChipComponent } from '../ui/atoms/chip.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
-import { ToggleComponent } from '../ui/atoms/toggle.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
 import { ModalComponent } from '../ui/organisms/modal.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -61,17 +61,18 @@ const LOCAL_CAP = 1000;
     LucideFlame,
     LucideLayers,
     LucideExternalLink,
+    LucideSearch,
     PageHeaderComponent,
     ArticleCardComponent,
     DigestBatchCardComponent,
     UpdateNoticeCardComponent,
     EmptyStateComponent,
     SkeletonComponent,
+    BadgeComponent,
     SearchFieldComponent,
     SegmentedComponent,
     ChipComponent,
     ButtonComponent,
-    ToggleComponent,
     AlertComponent,
     ModalComponent,
     TranslatePipe,
@@ -81,11 +82,7 @@ const LOCAL_CAP = 1000;
       <!-- Page Header -->
       <app-page-header
         [title]="'TIMELINE.TITLE' | translate"
-        [subtitle]="
-          unreadCount() > 0
-            ? ('TIMELINE.UNREAD_SUBTITLE' | translate: { count: unreadCount() })
-            : ('TIMELINE.CAUGHT_UP' | translate)
-        "
+        [subtitle]="headerSubtitle()"
       >
         <div actions class="flex items-center gap-2">
           <app-button
@@ -104,33 +101,23 @@ const LOCAL_CAP = 1000;
         </div>
       </app-page-header>
 
-      <!-- Search Bar -->
-      <div class="mb-5">
-        <app-search-field
-          [value]="searchQuery()"
-          (valueChange)="onSearch($event)"
-          [placeholder]="'TIMELINE.SEARCH_PLACEHOLDER' | translate"
-        ></app-search-field>
-      </div>
+      <!-- Controls: Search + View filter + Density (single Figma row) -->
+      <div class="flex flex-col lg:flex-row lg:items-center gap-3 mb-3">
+        <div class="flex-1 min-w-0">
+          <app-search-field
+            [value]="searchQuery()"
+            (valueChange)="onSearch($event)"
+            [placeholder]="'TIMELINE.SEARCH_PLACEHOLDER' | translate"
+          ></app-search-field>
+        </div>
 
-      <!-- Controls: view filter + density + group similar -->
-      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <app-segmented
-          [options]="viewOptions()"
-          [value]="view()"
-          (valueChange)="setView($event)"
-          [ariaLabel]="'TIMELINE.VIEW_FILTER' | translate"
-        ></app-segmented>
-
-        <div class="flex items-center gap-3 flex-wrap">
-          <label class="inline-flex items-center gap-2 text-xs text-text-secondary cursor-pointer select-none">
-            <app-toggle
-              [checked]="groupSimilar()"
-              [label]="'TIMELINE.GROUP_SIMILAR' | translate"
-              (checkedChange)="toggleGroupSimilar($event)"
-            ></app-toggle>
-            <span>{{ 'TIMELINE.GROUP_SIMILAR' | translate }}</span>
-          </label>
+        <div class="flex items-center justify-between lg:justify-end gap-2.5 flex-wrap shrink-0">
+          <app-segmented
+            [options]="viewOptions()"
+            [value]="view()"
+            (valueChange)="setView($event)"
+            [ariaLabel]="'TIMELINE.VIEW_FILTER' | translate"
+          ></app-segmented>
 
           <app-segmented
             [options]="densityOptions()"
@@ -141,36 +128,95 @@ const LOCAL_CAP = 1000;
         </div>
       </div>
 
-      <!-- Tag & Trending rail -->
-      <div
-        #tagContainer
-        (mousedown)="startDrag($event)"
-        (mouseleave)="stopDrag()"
-        (mouseup)="stopDrag()"
-        (mousemove)="onDrag($event)"
-        class="flex items-center gap-2 overflow-x-auto pb-3 mb-6 scrollbar-hide cursor-grab active:cursor-grabbing select-none"
-      >
+      <!-- Tag Rail -->
+      <div class="mb-2.5 flex flex-col gap-2">
+        @if (tagFilterOpen() || tagSearch()) {
+          <div class="w-full sm:w-64">
+            <app-search-field
+              [(value)]="tagSearch"
+              [placeholder]="'TIMELINE.FILTER_TAGS' | translate"
+              [showShortcut]="false"
+            ></app-search-field>
+          </div>
+        }
+
+        <div
+          #tagContainer
+          (mousedown)="startDrag($event)"
+          (mouseleave)="stopDrag()"
+          (mouseup)="stopDrag()"
+          (mousemove)="onDrag($event)"
+          class="flex items-center gap-2 pb-1 select-none"
+          [class]="tagsExpanded() ? 'flex-wrap' : 'overflow-x-auto scrollbar-hide cursor-grab active:cursor-grabbing'"
+        >
+          <app-chip
+            [label]="'TIMELINE.ALL_NEWS' | translate"
+            [count]="articles().length > 0 ? articles().length : undefined"
+            [selected]="!selectedTag() && !trendingOnly()"
+            (click)="selectAllNews()"
+          ></app-chip>
+
+          @for (tag of filteredTags(); track tag) {
+            <app-chip
+              [label]="tag"
+              [count]="tagCount(tag)"
+              [selected]="selectedTag() === tag"
+              (click)="selectTag(tag)"
+            ></app-chip>
+          }
+
+          @if (tags().length > 0) {
+            <button
+              type="button"
+              (click)="tagFilterOpen.set(!tagFilterOpen())"
+              [title]="'TIMELINE.FILTER_TAGS' | translate"
+              [attr.aria-label]="'TIMELINE.FILTER_TAGS' | translate"
+              class="w-7 h-7 rounded-full border border-border-default bg-bg-surface text-icon-tertiary hover:text-text-primary hover:border-border-strong flex items-center justify-center shrink-0 transition-colors"
+              [class.border-border-accent]="tagFilterOpen() || tagSearch()"
+              [class.text-text-accent]="tagFilterOpen() || tagSearch()"
+            >
+              <svg lucideSearch class="w-3.5 h-3.5"></svg>
+            </button>
+          }
+
+          @if (tags().length > 4) {
+            <button
+              type="button"
+              (click)="tagsExpanded.set(!tagsExpanded())"
+              class="text-xs font-medium text-text-accent hover:underline whitespace-nowrap shrink-0 px-1"
+            >
+              {{ tagsExpanded() ? ('COMMON.CLOSE' | translate) : ('COMMON.ALL' | translate) }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Intelligence Bar (Group similar + Trending + For You status) -->
+      <div class="mb-6 flex flex-wrap items-center gap-2">
         <app-chip
-          [label]="'TIMELINE.ALL_NEWS' | translate"
-          [selected]="!selectedTag() && !trendingOnly()"
-          (click)="selectAllNews()"
-        ></app-chip>
+          [label]="'TIMELINE.GROUP_SIMILAR' | translate"
+          [selected]="groupSimilar()"
+          (selectedChange)="toggleGroupSimilar($event)"
+        >
+          <svg leading lucideLayers class="w-3.5 h-3.5" aria-hidden="true"></svg>
+        </app-chip>
 
         <app-chip
-          [label]="'TIMELINE.TRENDING' | translate"
-          [count]="trendingTopics().length > 0 ? trendingTopics().length : undefined"
+          [label]="trendingChipLabel()"
+          [count]="trendingChipCount()"
           [selected]="trendingOnly()"
           (click)="toggleTrending()"
         >
           <svg leading lucideFlame class="w-3.5 h-3.5" aria-hidden="true"></svg>
         </app-chip>
 
-        @for (tag of tags(); track tag) {
-          <app-chip
-            [label]="tag"
-            [selected]="selectedTag() === tag"
-            (click)="selectTag(tag)"
-          ></app-chip>
+        @if (view() === 'for_you') {
+          <app-badge
+            class="ml-auto"
+            [label]="'TIMELINE.VIEW_FOR_YOU' | translate"
+            tone="accent"
+            [dot]="true"
+          ></app-badge>
         }
       </div>
 
@@ -435,10 +481,22 @@ export class ReaderComponent implements OnInit, OnDestroy {
   error = signal<string | null>(null);
   private requestCounter = 0;
   tags = signal<string[]>([]);
+  tagCounts = signal<Record<string, number>>({});
+  tagSearch = signal<string>('');
+  tagsExpanded = signal<boolean>(false);
+  tagFilterOpen = signal<boolean>(false);
   selectedTag = signal<string | null>(null);
+
+  filteredTags = computed(() => {
+    const q = this.tagSearch().trim().toLowerCase();
+    const list = this.tags();
+    if (!q) return list;
+    return list.filter((t) => t.toLowerCase().includes(q));
+  });
   trendingOnly = signal<boolean>(false);
   trendingTopics = signal<TrendingTopic[]>([]);
   groupSimilar = signal<boolean>(false);
+  lastSyncedAt = signal<Date | null>(null);
 
   density = signal<Density>(this.readDensity());
   view = signal<ViewFilter>('all');
@@ -463,18 +521,29 @@ export class ReaderComponent implements OnInit, OnDestroy {
     { label: this.t('TIMELINE.VIEW_ALL', 'All'), value: 'all' },
     { label: this.t('TIMELINE.VIEW_UNREAD', 'Unread'), value: 'unread' },
     { label: this.t('TIMELINE.VIEW_SAVED', 'Saved'), value: 'saved' },
-    { label: this.t('TIMELINE.VIEW_FOR_YOU', 'For You'), value: 'for_you', icon: 'sparkles' },
+    { label: this.t('TIMELINE.VIEW_FOR_YOU', 'For You'), value: 'for_you' },
   ]);
 
   densityOptions = computed<SegmentOption[]>(() => [
-    { label: this.t('TIMELINE.DENSITY_COMPACT', 'Compact'), value: 'compact', icon: 'list' },
+    { ariaLabel: this.t('TIMELINE.DENSITY_COMPACT', 'Compact'), value: 'compact', icon: 'rows-3' },
     {
-      label: this.t('TIMELINE.DENSITY_COMFORTABLE', 'Comfortable'),
+      ariaLabel: this.t('TIMELINE.DENSITY_COMFORTABLE', 'Comfortable'),
       value: 'comfortable',
       icon: 'layout-list',
     },
-    { label: this.t('TIMELINE.DENSITY_MAGAZINE', 'Magazine'), value: 'magazine', icon: 'newspaper' },
+    { ariaLabel: this.t('TIMELINE.DENSITY_MAGAZINE', 'Magazine'), value: 'magazine', icon: 'newspaper' },
   ]);
+
+  trendingChipLabel = computed(() => {
+    const base = this.t('TIMELINE.TRENDING', 'Trending');
+    const top = this.trendingTopics()[0];
+    return top ? `${base}: ${top.term}` : base;
+  });
+
+  trendingChipCount = computed<string | undefined>(() => {
+    const top = this.trendingTopics()[0];
+    return top ? `${top.burstMultiplier.toFixed(1)}×` : undefined;
+  });
 
   @ViewChild('tagContainer') tagContainer?: ElementRef;
   private isDragging = false;
@@ -496,6 +565,23 @@ export class ReaderComponent implements OnInit, OnDestroy {
   }
 
   unreadCount = computed(() => this.articles().filter((a) => !this.readIds().has(a.id)).length);
+
+  headerSubtitle = computed(() => {
+    const base =
+      this.unreadCount() > 0
+        ? this.t('TIMELINE.UNREAD_SUBTITLE', `${this.unreadCount()} unread`, {
+            count: this.unreadCount(),
+          })
+        : this.t('TIMELINE.CAUGHT_UP', 'You are all caught up');
+    const synced = this.lastSyncedAt();
+    if (!synced) return base;
+    const diffMin = Math.max(0, Math.floor((Date.now() - synced.getTime()) / 60000));
+    const syncText =
+      diffMin < 1
+        ? this.t('TIMELINE.LAST_SYNC_NOW', 'last sync just now')
+        : this.t('TIMELINE.LAST_SYNC_MINS', `last sync ${diffMin}m ago`, { minutes: diffMin });
+    return `${base} · ${syncText}`;
+  });
 
   filteredDigestItems = computed(() => {
     const d = this.digestPreview();
@@ -569,6 +655,10 @@ export class ReaderComponent implements OnInit, OnDestroy {
     if (qp?.['trending'] === '1') {
       this.trendingOnly.set(true);
     }
+    const qpView = qp?.['view'];
+    if (qpView === 'all' || qpView === 'unread' || qpView === 'saved' || qpView === 'for_you') {
+      this.view.set(qpView);
+    }
 
     this.loadTags();
     this.loadTrending();
@@ -634,6 +724,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
       const data = response.data || [];
       this.hydrateUserState(data);
       this.articles.set(data);
+      this.lastSyncedAt.set(new Date());
       this.hasMore.set(response.page < response.totalPages);
       if (this.hasMore()) this.page.set(2);
       return response.total ?? data.length;
@@ -644,15 +735,40 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
   async loadTags() {
     try {
-      if (!this.feedsService.getSubscriptions) return;
-      const subs = await this.feedsService.getSubscriptions();
+      const [subs, stats] = await Promise.all([
+        this.feedsService.getSubscriptions?.() ?? Promise.resolve([]),
+        this.feedsService.getStats?.() ?? Promise.resolve(null),
+      ]);
+      const visibleSubs = (subs || []).filter((s) => !s.hideFromTimeline);
+      const counts: Record<string, number> = {};
+      if (stats?.perTagCounts?.length && visibleSubs.length === (subs || []).length) {
+        for (const item of stats.perTagCounts) {
+          counts[item.tag] = item.count;
+        }
+      }
       const allTags = new Set(
-        (subs || []).flatMap((s) => (s.tags && s.tags.length > 0 ? s.tags : ['default'])),
+        visibleSubs.flatMap((s) => (s.tags && s.tags.length > 0 ? s.tags : ['default'])),
       );
+      if (stats?.perTagCounts?.length && visibleSubs.length === (subs || []).length) {
+        for (const item of stats.perTagCounts) {
+          allTags.add(item.tag);
+        }
+      }
+      if (Object.keys(counts).length === 0 && visibleSubs.length > 0) {
+        for (const s of visibleSubs) {
+          const tlist = s.tags && s.tags.length > 0 ? s.tags : ['default'];
+          for (const t of tlist) counts[t] = (counts[t] || 0) + 1;
+        }
+      }
+      this.tagCounts.set(counts);
       this.tags.set(Array.from(allTags).sort());
     } catch {
       /* tags are optional chrome */
     }
+  }
+
+  tagCount(tag: string): number | undefined {
+    return this.tagCounts()[tag];
   }
 
   async loadTrending() {
@@ -907,8 +1023,12 @@ export class ReaderComponent implements OnInit, OnDestroy {
       }
       const newArticles = response.data || [];
       this.hydrateUserState(newArticles);
-      if (reset) this.articles.set(newArticles);
-      else this.articles.update((prev) => [...prev, ...newArticles]);
+      if (reset) {
+        this.articles.set(newArticles);
+        this.lastSyncedAt.set(new Date());
+      } else {
+        this.articles.update((prev) => [...prev, ...newArticles]);
+      }
 
       this.hasMore.set(response.page < response.totalPages);
       if (this.hasMore()) this.page.update((p) => p + 1);
