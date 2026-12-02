@@ -3,9 +3,12 @@ import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'crypto';
 import { Repository } from 'typeorm';
-import { Article } from '../feeds/entities/article.entity';
+import { Article, ArticleKind } from '../feeds/entities/article.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
-import { UserArticleState } from '../feeds/entities/user-article-state.entity';
+import {
+  ArticleFeedback,
+  UserArticleState,
+} from '../feeds/entities/user-article-state.entity';
 import {
   classifyArticle,
   LabeledArticleSample,
@@ -72,7 +75,10 @@ export class IntelligenceService {
 
     const article: IntelligenceArticle = found;
 
-    if (article.kind === 'DIGEST' || article.kind === 'NOTICE') {
+    if (
+      article.kind === ArticleKind.DIGEST ||
+      article.kind === ArticleKind.NOTICE
+    ) {
       return article;
     }
 
@@ -117,7 +123,7 @@ export class IntelligenceService {
     const windowStart = new Date(publishedAt.getTime() - windowMs);
     const windowEnd = new Date(publishedAt.getTime() + windowMs);
 
-    const rawCandidates = (await this.articleRepo
+    const rawCandidates = await this.articleRepo
       .createQueryBuilder('article')
       .leftJoinAndSelect('article.source', 'source')
       .where('article.id != :id', { id: article.id })
@@ -127,11 +133,16 @@ export class IntelligenceService {
       })
       .orderBy('article.publishedAt', 'DESC')
       .take(250)
-      .getMany()) as IntelligenceArticle[];
+      .getMany();
 
     const isPrivate = Boolean(article.source?.isPrivate);
     const filteredCandidates = rawCandidates.filter((cand) => {
-      if (cand.kind === 'DIGEST' || cand.kind === 'NOTICE') return false;
+      if (
+        cand.kind === ArticleKind.DIGEST ||
+        cand.kind === ArticleKind.NOTICE
+      ) {
+        return false;
+      }
       // Keep private feeds isolated to their own source
       if (isPrivate) return cand.source?.id === article.source?.id;
       return !cand.source?.isPrivate;
@@ -171,16 +182,14 @@ export class IntelligenceService {
 
     // If the matched article wasn't assigned a clusterId yet, link it now
     if (matchedCandidate && !matchedCandidate.clusterId) {
-      await this.articleRepo.update(matchedCandidate.id, {
-        clusterId,
-      } as any);
+      await this.articleRepo.update(matchedCandidate.id, { clusterId });
     }
 
-    const existingClusterArticles = (await this.articleRepo
+    const existingClusterArticles = await this.articleRepo
       .createQueryBuilder('article')
       .leftJoinAndSelect('article.source', 'source')
       .where('article.clusterId = :clusterId', { clusterId })
-      .getMany()) as IntelligenceArticle[];
+      .getMany();
 
     const mergedMap = new Map<string, ClusterCandidate>();
     for (const item of existingClusterArticles) {
@@ -240,18 +249,18 @@ export class IntelligenceService {
       now.getTime() - TRENDING_LOOKBACK_DAYS * 24 * 3_600_000,
     );
 
-    const recentArticles = (await this.articleRepo
+    const recentArticles = await this.articleRepo
       .createQueryBuilder('article')
       .leftJoinAndSelect('article.source', 'source')
       .where('article.publishedAt >= :lookbackStart', { lookbackStart })
       .orderBy('article.publishedAt', 'DESC')
-      .getMany()) as IntelligenceArticle[];
+      .getMany();
 
     const publicArticles = recentArticles.filter(
       (a) =>
         !a.source?.isPrivate &&
-        a.kind !== 'DIGEST' &&
-        a.kind !== 'NOTICE' &&
+        a.kind !== ArticleKind.DIGEST &&
+        a.kind !== ArticleKind.NOTICE &&
         a.publishedAt != null,
     );
 
@@ -307,12 +316,12 @@ export class IntelligenceService {
       throw new NotFoundException('Story cluster not found');
     }
 
-    const articles = (await this.articleRepo
+    const articles = await this.articleRepo
       .createQueryBuilder('article')
       .leftJoinAndSelect('article.source', 'source')
       .where('article.clusterId = :clusterId', { clusterId })
       .orderBy('article.publishedAt', 'DESC')
-      .getMany()) as IntelligenceArticle[];
+      .getMany();
 
     const subscriptions = await this.subscriptionRepo.find({
       where: { user: { id: userId } as any },
@@ -385,14 +394,14 @@ export class IntelligenceService {
   }
 
   private async getUserModel(userId: string): Promise<UserClassifierModel> {
-    const states = (await this.stateRepo
+    const states = await this.stateRepo
       .createQueryBuilder('state')
       .leftJoinAndSelect('state.article', 'article')
       .leftJoinAndSelect('article.source', 'source')
       .leftJoin('state.user', 'user')
       .where('user.id = :userId', { userId })
       .andWhere('state.feedback IS NOT NULL')
-      .getMany()) as IntelligenceUserArticleState[];
+      .getMany();
 
     let maxUpdatedMs = 0;
     for (const st of states) {
@@ -411,12 +420,13 @@ export class IntelligenceService {
     const samples: LabeledArticleSample[] = [];
     for (const st of states) {
       if (
-        (st.feedback !== 'RELEVANT' && st.feedback !== 'CLICKBAIT') ||
+        (st.feedback !== ArticleFeedback.RELEVANT &&
+          st.feedback !== ArticleFeedback.CLICKBAIT) ||
         !st.article
       ) {
         continue;
       }
-      const art = st.article as IntelligenceArticle;
+      const art = st.article;
       samples.push({
         id: art.id,
         title: art.title,
@@ -443,12 +453,12 @@ export class IntelligenceService {
   }
 
   async resetModel(userId: string): Promise<ModelResetResponse> {
-    const states = (await this.stateRepo
+    const states = await this.stateRepo
       .createQueryBuilder('state')
       .leftJoin('state.user', 'user')
       .where('user.id = :userId', { userId })
       .andWhere('state.feedback IS NOT NULL')
-      .getMany()) as IntelligenceUserArticleState[];
+      .getMany();
 
     if (states.length > 0) {
       for (const st of states) {

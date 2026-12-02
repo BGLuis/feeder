@@ -1,26 +1,9 @@
 import { Article } from '../feeds/entities/article.entity';
 import { UserArticleState } from '../feeds/entities/user-article-state.entity';
-import { ExtractedEntity } from './algorithms/yake-ner';
-import { ArticleFeedback } from './algorithms/classifier';
 
-export type IntelligenceArticle = Article & {
-  kind?: 'ARTICLE' | 'DIGEST' | 'NOTICE';
-  batchItems?: Array<{
-    title: string;
-    url: string;
-    meta?: Record<string, any>;
-  }> | null;
-  extractiveSummary?: string[] | null;
-  autoTags?: string[] | null;
-  entities?: ExtractedEntity[] | null;
-  simhash?: string | null;
-  clusterId?: string | null;
-};
+export type IntelligenceArticle = Article;
 
-export type IntelligenceUserArticleState = UserArticleState & {
-  feedback?: ArticleFeedback | null;
-  updatedAt?: Date;
-};
+export type IntelligenceUserArticleState = UserArticleState;
 
 export type ScoredArticle<T extends Article = Article> = T & {
   relevanceScore: number;
@@ -44,7 +27,7 @@ export interface StoryClusterResponse {
   topicLabel: string;
   articleCount: number;
   sourceNames: string[];
-  articles: IntelligenceArticle[];
+  articles: Article[];
 }
 
 export interface ProcessArticleJobPayload {
