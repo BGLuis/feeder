@@ -6,8 +6,18 @@ import {
   LucideExternalLink,
   LucideCheck,
   LucideNewspaper,
+  LucideClock,
+  LucideSparkles,
+  LucideChevronDown,
+  LucideChevronUp,
+  LucideLayers,
+  LucideThumbsUp,
+  LucideAlertTriangle,
+  LucideEye,
+  LucideArrowRight,
 } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { ArticleFeedback } from '../../core/services/feeds.service';
 
 export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
 
@@ -21,6 +31,15 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
     LucideExternalLink,
     LucideCheck,
     LucideNewspaper,
+    LucideClock,
+    LucideSparkles,
+    LucideChevronDown,
+    LucideChevronUp,
+    LucideLayers,
+    LucideThumbsUp,
+    LucideAlertTriangle,
+    LucideEye,
+    LucideArrowRight,
     SourceMarkComponent,
   ],
   template: `
@@ -43,14 +62,26 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
             size="sm"
           ></app-source-mark>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5">
+            <div class="flex items-center gap-1.5 text-xs text-text-tertiary mb-0.5 flex-wrap">
               <span class="font-medium text-text-secondary truncate">{{ sourceName() }}</span>
               <span>·</span>
-              <span class="whitespace-nowrap">{{ formattedTime() }}</span>
+              <time class="whitespace-nowrap">{{ formattedTime() }}</time>
+              <span>·</span>
+              <span class="whitespace-nowrap">{{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}</span>
+              @if (clusterExtraCount() > 0 && article().clusterId) {
+                <button
+                  type="button"
+                  (click)="openCluster.emit(article().clusterId)"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-[11px] font-medium hover:underline"
+                >
+                  <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
+                  <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
+                </button>
+              }
             </div>
             <a
-              [href]="article().url"
-              target="_blank"
+              [href]="articleUrl()"
+              [target]="openInNewTab() ? '_blank' : '_self'"
               rel="noopener"
               (click)="onOpen($event)"
               class="block text-editorial-headline-s font-serif truncate transition-colors hover:text-text-accent"
@@ -83,8 +114,8 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
             <svg lucideCheck class="w-4 h-4"></svg>
           </button>
           <a
-            [href]="article().url"
-            target="_blank"
+            [href]="articleUrl()"
+            [target]="openInNewTab() ? '_blank' : '_self'"
             rel="noopener"
             (click)="onOpen($event)"
             class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
@@ -110,7 +141,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           [class.scale-y-100]="!isRead()"
         ></span>
 
-        <div class="flex items-center gap-2.5 mb-3">
+        <div class="flex items-center gap-2.5 mb-3 flex-wrap">
           <app-source-mark
             [name]="sourceName()"
             [color]="brandColor()"
@@ -119,6 +150,22 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
           <span class="text-text-tertiary text-xs">•</span>
           <time class="text-xs text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
+          <span class="text-text-tertiary text-xs">•</span>
+          <span class="inline-flex items-center gap-1 text-xs text-text-tertiary whitespace-nowrap">
+            <svg lucideClock class="w-3 h-3" aria-hidden="true"></svg>
+            {{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}
+          </span>
+
+          @if (clusterExtraCount() > 0 && article().clusterId) {
+            <button
+              type="button"
+              (click)="openCluster.emit(article().clusterId)"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-xs font-medium hover:underline"
+            >
+              <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
+            </button>
+          }
 
           <div class="ml-auto flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
             <button
@@ -142,8 +189,8 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
               <svg lucideCheck class="w-4 h-4"></svg>
             </button>
             <a
-              [href]="article().url"
-              target="_blank"
+              [href]="articleUrl()"
+              [target]="openInNewTab() ? '_blank' : '_self'"
               rel="noopener"
               (click)="onOpen($event)"
               class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
@@ -157,8 +204,8 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
 
         <h2 class="text-editorial-headline-m font-serif leading-snug mb-2">
           <a
-            [href]="article().url"
-            target="_blank"
+            [href]="articleUrl()"
+            [target]="openInNewTab() ? '_blank' : '_self'"
             rel="noopener"
             (click)="onOpen($event)"
             class="transition-colors hover:text-text-accent"
@@ -173,6 +220,104 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
             {{ article().content }}
           </p>
         }
+
+        @if (summaryLines().length > 0) {
+          <div class="mt-3 rounded-xl bg-bg-muted border border-border-subtle px-3.5 py-2.5">
+            <button
+              type="button"
+              (click)="summaryExpanded.set(!summaryExpanded())"
+              class="w-full flex items-center justify-between gap-2 text-xs font-medium text-text-secondary hover:text-text-primary"
+            >
+              <span class="inline-flex items-center gap-1.5">
+                <svg lucideSparkles class="w-3.5 h-3.5 text-icon-accent" aria-hidden="true"></svg>
+                <span>{{ 'ARTICLE.EXTRACTIVE_SUMMARY' | translate }}</span>
+              </span>
+              @if (summaryExpanded()) {
+                <svg lucideChevronUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              } @else {
+                <svg lucideChevronDown class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              }
+            </button>
+            @if (summaryExpanded()) {
+              <ul class="mt-2 space-y-1 text-xs text-text-secondary list-disc pl-4">
+                @for (line of summaryLines(); track $index) {
+                  <li>{{ line }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+
+        @if (autoTags().length > 0 || entities().length > 0) {
+          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            @for (tag of autoTags(); track tag) {
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-muted text-text-secondary text-[11px] font-medium">
+                #{{ tag }}
+              </span>
+            }
+            @for (ent of entities(); track ent.text + ent.label) {
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-accent-subtle text-text-accent text-[11px] font-medium">
+                <span>{{ ent.text }}</span>
+                <span class="text-[10px] opacity-75 font-mono">{{ ent.label }}</span>
+              </span>
+            }
+          </div>
+        }
+
+        <!-- Footer actions -->
+        <div class="mt-4 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+          <a
+            [href]="articleUrl()"
+            [target]="openInNewTab() ? '_blank' : '_self'"
+            rel="noopener"
+            (click)="onOpen($event)"
+            class="inline-flex items-center gap-1.5 text-xs font-medium text-text-accent hover:underline"
+          >
+            <span>{{ 'ARTICLE.READ_FULL_POST' | translate }}</span>
+            <svg lucideArrowRight class="w-3.5 h-3.5" aria-hidden="true"></svg>
+          </a>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              (click)="emitFeedback('RELEVANT')"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+              [class]="
+                effectiveFeedback() === 'RELEVANT'
+                  ? 'bg-bg-accent-subtle text-text-accent'
+                  : 'text-text-tertiary hover:text-text-primary hover:bg-bg-hover'
+              "
+              [attr.aria-pressed]="effectiveFeedback() === 'RELEVANT'"
+            >
+              <svg lucideThumbsUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.RELEVANT' | translate }}</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="emitFeedback('CLICKBAIT')"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+              [class]="
+                effectiveFeedback() === 'CLICKBAIT'
+                  ? 'bg-bg-danger-subtle text-text-danger'
+                  : 'text-text-tertiary hover:text-text-danger hover:bg-bg-danger-subtle'
+              "
+              [attr.aria-pressed]="effectiveFeedback() === 'CLICKBAIT'"
+            >
+              <svg lucideAlertTriangle class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.CLICKBAIT' | translate }}</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="watchDiff.emit(article())"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+            >
+              <svg lucideEye class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.WATCH_DIFF' | translate }}</span>
+            </button>
+          </div>
+        </div>
       </article>
     }
 
@@ -189,7 +334,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           [class.scale-y-100]="!isRead()"
         ></span>
 
-        <div class="flex items-center gap-2.5 mb-4">
+        <div class="flex items-center gap-2.5 mb-4 flex-wrap">
           <app-source-mark
             [name]="sourceName()"
             [color]="brandColor()"
@@ -198,6 +343,22 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
           <span class="text-sm font-medium text-text-secondary truncate">{{ sourceName() }}</span>
           <span class="text-text-tertiary text-xs">•</span>
           <time class="text-xs text-text-tertiary whitespace-nowrap">{{ formattedTime() }}</time>
+          <span class="text-text-tertiary text-xs">•</span>
+          <span class="inline-flex items-center gap-1 text-xs text-text-tertiary whitespace-nowrap">
+            <svg lucideClock class="w-3 h-3" aria-hidden="true"></svg>
+            {{ 'ARTICLE.MIN_READ' | translate: { minutes: readingMinutes() } }}
+          </span>
+
+          @if (clusterExtraCount() > 0 && article().clusterId) {
+            <button
+              type="button"
+              (click)="openCluster.emit(article().clusterId)"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-info-subtle text-text-info text-xs font-medium hover:underline"
+            >
+              <svg lucideLayers class="w-3 h-3" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.CLUSTERED' | translate: { count: clusterExtraCount() } }}</span>
+            </button>
+          }
 
           <div class="ml-auto flex items-center gap-1 opacity-70 group-hover:opacity-100 transition-opacity">
             <button
@@ -221,8 +382,8 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
               <svg lucideCheck class="w-4 h-4"></svg>
             </button>
             <a
-              [href]="article().url"
-              target="_blank"
+              [href]="articleUrl()"
+              [target]="openInNewTab() ? '_blank' : '_self'"
               rel="noopener"
               (click)="onOpen($event)"
               class="press p-1.5 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-hover transition-colors"
@@ -256,8 +417,8 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
 
         <h2 class="text-editorial-headline-l font-serif leading-snug mb-3">
           <a
-            [href]="article().url"
-            target="_blank"
+            [href]="articleUrl()"
+            [target]="openInNewTab() ? '_blank' : '_self'"
             rel="noopener"
             (click)="onOpen($event)"
             class="transition-colors hover:text-text-accent"
@@ -272,6 +433,104 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
             {{ article().content }}
           </p>
         }
+
+        @if (summaryLines().length > 0) {
+          <div class="mt-4 rounded-xl bg-bg-muted border border-border-subtle px-4 py-3">
+            <button
+              type="button"
+              (click)="summaryExpanded.set(!summaryExpanded())"
+              class="w-full flex items-center justify-between gap-2 text-xs font-medium text-text-secondary hover:text-text-primary"
+            >
+              <span class="inline-flex items-center gap-1.5">
+                <svg lucideSparkles class="w-3.5 h-3.5 text-icon-accent" aria-hidden="true"></svg>
+                <span>{{ 'ARTICLE.EXTRACTIVE_SUMMARY' | translate }}</span>
+              </span>
+              @if (summaryExpanded()) {
+                <svg lucideChevronUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              } @else {
+                <svg lucideChevronDown class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              }
+            </button>
+            @if (summaryExpanded()) {
+              <ul class="mt-2 space-y-1 text-xs text-text-secondary list-disc pl-4">
+                @for (line of summaryLines(); track $index) {
+                  <li>{{ line }}</li>
+                }
+              </ul>
+            }
+          </div>
+        }
+
+        @if (autoTags().length > 0 || entities().length > 0) {
+          <div class="mt-3 flex flex-wrap items-center gap-1.5">
+            @for (tag of autoTags(); track tag) {
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-muted text-text-secondary text-[11px] font-medium">
+                #{{ tag }}
+              </span>
+            }
+            @for (ent of entities(); track ent.text + ent.label) {
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-bg-accent-subtle text-text-accent text-[11px] font-medium">
+                <span>{{ ent.text }}</span>
+                <span class="text-[10px] opacity-75 font-mono">{{ ent.label }}</span>
+              </span>
+            }
+          </div>
+        }
+
+        <!-- Footer actions -->
+        <div class="mt-4 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2">
+          <a
+            [href]="articleUrl()"
+            [target]="openInNewTab() ? '_blank' : '_self'"
+            rel="noopener"
+            (click)="onOpen($event)"
+            class="inline-flex items-center gap-1.5 text-xs font-medium text-text-accent hover:underline"
+          >
+            <span>{{ 'ARTICLE.READ_FULL_POST' | translate }}</span>
+            <svg lucideArrowRight class="w-3.5 h-3.5" aria-hidden="true"></svg>
+          </a>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              (click)="emitFeedback('RELEVANT')"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+              [class]="
+                effectiveFeedback() === 'RELEVANT'
+                  ? 'bg-bg-accent-subtle text-text-accent'
+                  : 'text-text-tertiary hover:text-text-primary hover:bg-bg-hover'
+              "
+              [attr.aria-pressed]="effectiveFeedback() === 'RELEVANT'"
+            >
+              <svg lucideThumbsUp class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.RELEVANT' | translate }}</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="emitFeedback('CLICKBAIT')"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors"
+              [class]="
+                effectiveFeedback() === 'CLICKBAIT'
+                  ? 'bg-bg-danger-subtle text-text-danger'
+                  : 'text-text-tertiary hover:text-text-danger hover:bg-bg-danger-subtle'
+              "
+              [attr.aria-pressed]="effectiveFeedback() === 'CLICKBAIT'"
+            >
+              <svg lucideAlertTriangle class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.CLICKBAIT' | translate }}</span>
+            </button>
+
+            <button
+              type="button"
+              (click)="watchDiff.emit(article())"
+              class="press inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+            >
+              <svg lucideEye class="w-3.5 h-3.5" aria-hidden="true"></svg>
+              <span>{{ 'ARTICLE.WATCH_DIFF' | translate }}</span>
+            </button>
+          </div>
+        </div>
       </article>
     }
   `,
@@ -284,9 +543,12 @@ export class ArticleCardComponent {
   isRead = input<boolean>(false);
   isSaved = input<boolean>(false);
   brandColor = input<string | null | undefined>(null);
+  feedback = input<ArticleFeedback | undefined>(undefined);
+  openInNewTab = input<boolean>(true);
 
   hasImageError = signal<boolean>(false);
   imageLoaded = signal<boolean>(false);
+  summaryExpanded = signal<boolean>(false);
 
   onImageError() {
     this.hasImageError.set(true);
@@ -295,8 +557,45 @@ export class ArticleCardComponent {
   markRead = output<any>();
   toggleSave = output<any>();
   openLink = output<any>();
+  feedbackChange = output<{ article: any; feedback: ArticleFeedback }>();
+  watchDiff = output<any>();
+  openCluster = output<string>();
 
+  articleUrl = computed(() => this.article().url || this.article().link || '#');
   sourceName = computed(() => this.article().source?.name || 'Feed');
+
+  effectiveFeedback = computed<ArticleFeedback>(() => {
+    const explicit = this.feedback();
+    if (explicit !== undefined) return explicit;
+    return (this.article().feedback as ArticleFeedback) ?? null;
+  });
+
+  readingMinutes = computed(() => {
+    const text = `${this.article().title || ''} ${this.article().content || ''}`.trim();
+    if (!text) return 1;
+    const words = text.split(/\s+/).filter(Boolean).length;
+    return Math.max(1, Math.ceil(words / 200));
+  });
+
+  summaryLines = computed<string[]>(() => {
+    const s = this.article().extractiveSummary;
+    return Array.isArray(s) ? s.filter((x: unknown) => typeof x === 'string' && x.length > 0) : [];
+  });
+
+  autoTags = computed<string[]>(() => {
+    const t = this.article().autoTags;
+    return Array.isArray(t) ? t.slice(0, 5) : [];
+  });
+
+  entities = computed<Array<{ text: string; label: string }>>(() => {
+    const e = this.article().entities;
+    return Array.isArray(e) ? e.slice(0, 6) : [];
+  });
+
+  clusterExtraCount = computed(() => {
+    const count = Number(this.article().clusterCount ?? 0);
+    return count > 1 ? count - 1 : 0;
+  });
 
   formattedTime = computed(() => {
     const pub = this.article().publishedAt;
@@ -319,7 +618,12 @@ export class ArticleCardComponent {
     }
   });
 
-  onOpen(e: MouseEvent) {
+  emitFeedback(kind: 'RELEVANT' | 'CLICKBAIT') {
+    const next: ArticleFeedback = this.effectiveFeedback() === kind ? null : kind;
+    this.feedbackChange.emit({ article: this.article(), feedback: next });
+  }
+
+  onOpen(_e: MouseEvent) {
     this.markRead.emit(this.article());
     this.openLink.emit(this.article());
   }

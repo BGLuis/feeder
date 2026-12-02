@@ -1,5 +1,6 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, computed, inject, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
   LucideRefreshCw,
   LucidePencil,
@@ -14,6 +15,7 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
   standalone: true,
   imports: [
     CommonModule,
+    TranslatePipe,
     LucideRefreshCw,
     LucidePencil,
     LucideTrash2,
@@ -37,17 +39,29 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
               {{ title() }}
             </h3>
             <app-badge
-              [label]="isHealthy() ? 'Healthy' : 'Error'"
+              [label]="isHealthy() ? ('COMMON.HEALTHY' | translate) : ('COMMON.ERROR' | translate)"
               [tone]="isHealthy() ? 'accent' : 'danger'"
               [dot]="true"
             ></app-badge>
+
+            @if (feed().isPaused) {
+              <app-badge [label]="'FEED.PAUSED' | translate" tone="neutral"></app-badge>
+            }
+
+            @if (sourceType() && sourceType() !== 'RSS') {
+              <app-badge [label]="sourceType()!" tone="info"></app-badge>
+            }
+
+            @if (deliveryMode() && deliveryMode() !== 'INDIVIDUAL') {
+              <app-badge [label]="deliveryMode()!" tone="warning"></app-badge>
+            }
 
             @for (tag of feed().tags || []; track tag) {
               <app-tag [label]="tag" tone="neutral"></app-tag>
             }
           </div>
 
-          <div class="flex items-center gap-3 text-xs text-text-tertiary">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-tertiary">
             <a
               [href]="feed().source?.url"
               target="_blank"
@@ -56,11 +70,27 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
             >
               {{ feed().source?.url }}
             </a>
+            @if (lastFetchRelative()) {
+              <span>•</span>
+              <span class="whitespace-nowrap">{{ 'FEED.SYNCED_AGO' | translate: { time: lastFetchRelative() } }}</span>
+            }
             @if (nextFetchTime()) {
               <span>•</span>
-              <span class="whitespace-nowrap">Next fetch: {{ nextFetchTime() }}</span>
+              <span class="whitespace-nowrap">{{ 'FEED.NEXT_FETCH' | translate }}: {{ nextFetchTime() }}</span>
+            }
+            @if (missesCount() > 0) {
+              <span>•</span>
+              <span class="text-text-danger whitespace-nowrap">
+                {{ 'FEED.CONSECUTIVE_MISSES' | translate: { count: missesCount() } }}
+              </span>
             }
           </div>
+
+          @if (feed().source?.lastError) {
+            <p class="text-xs text-text-danger mt-1 truncate">
+              {{ feed().source.lastError }}
+            </p>
+          }
         </div>
       </div>
 
@@ -70,7 +100,7 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
           (click)="refresh.emit(feed())"
           class="press p-2 rounded-full text-icon-tertiary hover:text-icon-accent hover:bg-bg-muted transition-colors"
           title="Force sync"
-          aria-label="Force sync"
+          [attr.aria-label]="'FEED.FORCE_SYNC' | translate"
         >
           <svg lucideRefreshCw class="w-4 h-4"></svg>
         </button>
@@ -78,8 +108,8 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
           type="button"
           (click)="edit.emit(feed())"
           class="press p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors"
-          title="Edit feed"
-          aria-label="Edit feed"
+          [title]="'FEED.EDIT_FEED' | translate"
+          [attr.aria-label]="'FEED.EDIT_FEED' | translate"
         >
           <svg lucidePencil class="w-4 h-4"></svg>
         </button>
@@ -87,8 +117,8 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
           type="button"
           (click)="delete.emit(feed())"
           class="press p-2 rounded-full text-icon-tertiary hover:text-icon-danger hover:bg-bg-danger-subtle transition-colors"
-          title="Delete subscription"
-          aria-label="Delete subscription"
+          [title]="'FEED.DELETE_SUBSCRIPTION' | translate"
+          [attr.aria-label]="'FEED.DELETE_SUBSCRIPTION' | translate"
         >
           <svg lucideTrash2 class="w-4 h-4"></svg>
         </button>
@@ -97,6 +127,8 @@ import { SourceMarkComponent } from '../atoms/source-mark.component';
   `,
 })
 export class SubscriptionRowComponent {
+  private translate = inject(TranslateService, { optional: true });
+
   feed = input.required<any>();
 
   refresh = output<any>();
@@ -104,10 +136,34 @@ export class SubscriptionRowComponent {
   delete = output<any>();
 
   title = computed(() => this.feed().customName || this.feed().source?.name || 'Unnamed Feed');
+  sourceType = computed(() => this.feed().source?.type as string | undefined);
+  deliveryMode = computed(() => this.feed().source?.deliveryMode as string | undefined);
+  missesCount = computed(() => Number(this.feed().source?.consecutiveMisses || 0));
 
   isHealthy = computed(() => {
-    const misses = this.feed().source?.consecutiveMisses;
-    return !misses || misses <= 0;
+    const misses = this.missesCount();
+    const err = this.feed().source?.lastError;
+    return misses <= 0 && !err;
+  });
+
+  lastFetchRelative = computed(() => {
+    const last = this.feed().source?.lastFetchAt;
+    if (!last) return '';
+    try {
+      const d = new Date(last);
+      const diffSec = Math.round((d.getTime() - Date.now()) / 1000);
+      const lang = this.translate?.getCurrentLang() || this.translate?.getFallbackLang() || 'en';
+      const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+      const absSec = Math.abs(diffSec);
+      if (absSec < 60) return rtf.format(diffSec, 'second');
+      const diffMin = Math.round(diffSec / 60);
+      if (Math.abs(diffMin) < 60) return rtf.format(diffMin, 'minute');
+      const diffHr = Math.round(diffMin / 60);
+      if (Math.abs(diffHr) < 24) return rtf.format(diffHr, 'hour');
+      return rtf.format(Math.round(diffHr / 24), 'day');
+    } catch {
+      return '';
+    }
   });
 
   nextFetchTime = computed(() => {
