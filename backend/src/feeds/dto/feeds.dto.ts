@@ -171,6 +171,10 @@ export class SubscribeDto {
   isPrivate?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  hideFromTimeline?: boolean;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => SelectorsDto)
   selectors?: SelectorsDto;
@@ -209,6 +213,10 @@ export class UpdateSubscriptionDto {
   @IsOptional()
   @IsBoolean()
   isPaused?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  hideFromTimeline?: boolean;
 
   @IsOptional()
   @IsSafeUrl()

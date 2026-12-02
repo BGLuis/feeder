@@ -34,4 +34,7 @@ export class Subscription {
 
   @Column({ default: false })
   isPaused: boolean;
+
+  @Column({ default: false })
+  hideFromTimeline: boolean;
 }

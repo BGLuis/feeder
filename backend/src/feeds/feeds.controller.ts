@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -9,10 +10,13 @@ import {
   Post,
   Query,
   Request,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FeedsService } from './feeds.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { Public } from '../auth/public.decorator';
 import {
   CreateCustomFeedDto,
   ListArticlesQueryDto,
@@ -39,6 +43,23 @@ export class FeedsController {
   @Post('test-source')
   async testSource(@Body() body: TestSourceDto) {
     return this.feedsService.testSource(body);
+  }
+
+  @Public()
+  @Get('favicon')
+  async getFavicon(@Query('url') url: string, @Res() res: Response) {
+    if (!url || !url.trim()) {
+      throw new BadRequestException('url query parameter is required');
+    }
+    const asset = await this.feedsService.getFavicon(url.trim());
+    if (!asset) {
+      return res.status(404).end();
+    }
+    res.setHeader('Content-Type', asset.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=43200');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'");
+    return res.status(200).send(asset.buffer);
   }
 
   @Get()

@@ -586,9 +586,9 @@ describe('AuthService', () => {
     it('throws NotFoundException when passkey does not exist or belongs to another user', async () => {
       credentialRepository.delete.mockResolvedValueOnce({ affected: 0 });
 
-      await expect(service.deletePasskey('user-1', 'other-row')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.deletePasskey('user-1', 'other-row'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

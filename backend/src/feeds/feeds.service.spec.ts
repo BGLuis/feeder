@@ -704,5 +704,60 @@ describe('FeedsService', () => {
       const all = await service.markAllNotificationsRead('user-1');
       expect(all).toEqual({ success: true, affected: 2 });
     });
+
+    it('excludes hideFromTimeline subscriptions from central timeline unless customFeedId is provided', async () => {
+      const subVisible = {
+        id: 'sub-vis',
+        hideFromTimeline: false,
+        tags: ['news'],
+        source: { id: 'src-vis', name: 'Main News' },
+      };
+      const subHidden = {
+        id: 'sub-hid',
+        hideFromTimeline: true,
+        tags: ['anime'],
+        source: { id: 'src-hid', name: 'Hidden Anime' },
+      };
+
+      const subQb: any = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        leftJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([subVisible, subHidden]),
+      };
+      subscriptionRepository.createQueryBuilder.mockReturnValue(subQb);
+
+      const artQb: any = {
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        skip: jest.fn().mockReturnThis(),
+        take: jest.fn().mockReturnThis(),
+        getManyAndCount: jest.fn().mockResolvedValue([[], 0]),
+      };
+      articleRepository.createQueryBuilder.mockReturnValue(artQb);
+
+      await service.getArticles('user-1', { view: 'all' });
+      expect(artQb.where).toHaveBeenCalledWith('source.id IN (:...sourceIds)', {
+        sourceIds: ['src-vis'],
+      });
+
+      customFeedRepository.findOne.mockResolvedValueOnce({
+        id: 'cf-anime',
+        subscriptionIds: ['sub-hid'],
+        tags: [],
+        matchMode: 'ANY',
+      });
+      await service.getArticles('user-1', {
+        view: 'all',
+        customFeedId: 'cf-anime',
+      });
+      expect(artQb.where).toHaveBeenLastCalledWith(
+        'source.id IN (:...sourceIds)',
+        { sourceIds: ['src-hid'] },
+      );
+    });
   });
 });

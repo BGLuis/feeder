@@ -162,8 +162,7 @@ export class AuthService implements OnModuleDestroy {
     let challengeEmail: string | null = null;
     try {
       const parsed = JSON.parse(rawChallengeState);
-      challengeEmail =
-        typeof parsed?.email === 'string' ? parsed.email : null;
+      challengeEmail = typeof parsed?.email === 'string' ? parsed.email : null;
     } catch {
       throw new BadRequestException('Challenge expired or not found');
     }

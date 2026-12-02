@@ -1341,7 +1341,7 @@ export class ScraperProcessor
           where: {
             source: { id: source.id },
             kind: 'DIGEST' as any,
-          } as any,
+          },
           order: { publishedAt: 'DESC' },
           take: 20,
         });
@@ -1479,7 +1479,7 @@ export class ScraperProcessor
     (source as any).lastSnapshotHash = newHash;
     await this.sourceRepository.update(source.id, {
       lastSnapshotHash: newHash,
-    } as any);
+    });
 
     const article = new Article() as any;
     article.kind = 'NOTICE';

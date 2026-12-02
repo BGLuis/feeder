@@ -1,8 +1,6 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class PasskeyUsernamelessSupport1796166400000
-  implements MigrationInterface
-{
+export class PasskeyUsernamelessSupport1796166400000 implements MigrationInterface {
   name = 'PasskeyUsernamelessSupport1796166400000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {

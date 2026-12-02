@@ -38,6 +38,7 @@ import {
   UpdateSubscriptionDto,
 } from './dto/feeds.dto';
 import { runTestSource, TestSourceResult } from './source-preview.helper';
+import { FaviconAsset, fetchSiteFavicon } from './favicon.helper';
 
 @Injectable()
 export class FeedsService {
@@ -104,6 +105,7 @@ export class FeedsService {
       data.tags && data.tags.length > 0 ? data.tags : ['default'];
     subscription.customName = resolvedName;
     subscription.isPaused = false;
+    subscription.hideFromTimeline = Boolean(data.hideFromTimeline);
     if (encryptedState) subscription.authStorageState = encryptedState;
 
     let saved: Subscription;
@@ -179,13 +181,21 @@ export class FeedsService {
         unreadCount: string;
       }>();
 
+    const visibleTimelineSourceIds = new Set(
+      subscriptions
+        .filter((s) => !s.hideFromTimeline)
+        .map((s) => s.source?.id)
+        .filter(Boolean),
+    );
     const countsBySource = new Map<string, { total: number; unread: number }>();
     let unreadCount = 0;
     for (const row of perSourceRows) {
       const total = Number(row.totalCount ?? 0);
       const unread = Number(row.unreadCount ?? 0);
       countsBySource.set(row.sourceId, { total, unread });
-      unreadCount += unread;
+      if (visibleTimelineSourceIds.has(row.sourceId)) {
+        unreadCount += unread;
+      }
     }
 
     const tagSourceMap = new Map<string, Set<string>>();
@@ -271,6 +281,8 @@ export class FeedsService {
         subscriptions,
         customFeed,
       );
+    } else {
+      subscriptions = subscriptions.filter((s) => !s.hideFromTimeline);
     }
 
     if (query.sourceId) {
@@ -416,6 +428,21 @@ export class FeedsService {
     }
   }
 
+  async getFavicon(rawUrl: string): Promise<FaviconAsset | null> {
+    const allowedHosts =
+      this.configService?.get<string>('SSRF_ALLOWED_HOSTS', '') ??
+      process.env.SSRF_ALLOWED_HOSTS ??
+      '';
+    try {
+      return await fetchSiteFavicon(rawUrl, allowedHosts);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new BadRequestException(err.message);
+      }
+      return null;
+    }
+  }
+
   async updateSubscription(
     userId: string,
     subscriptionId: string,
@@ -430,6 +457,9 @@ export class FeedsService {
     if (data.customName !== undefined) sub.customName = data.customName;
     if (data.tags !== undefined) sub.tags = data.tags;
     if (data.isPaused !== undefined) sub.isPaused = data.isPaused;
+    if (data.hideFromTimeline !== undefined) {
+      sub.hideFromTimeline = data.hideFromTimeline;
+    }
 
     const sourceChanged =
       data.url !== undefined ||

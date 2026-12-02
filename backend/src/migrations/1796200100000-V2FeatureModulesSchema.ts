@@ -15,7 +15,7 @@ export class V2FeatureModulesSchema1796200100000 implements MigrationInterface {
     );
 
     await queryRunner.query(
-      `CREATE TABLE \`alert_rule\` (\`id\` varchar(36) NOT NULL, \`name\` varchar(200) NOT NULL, \`isActive\` tinyint NOT NULL DEFAULT 1, \`scopeType\` enum ('ALL', 'CUSTOM_FEED', 'TAG', 'SOURCE', 'WATCHLIST') NOT NULL DEFAULT 'ALL', \`scopeValue\` varchar(255) NULL, \`matchMode\` enum ('ALL', 'ANY') NOT NULL DEFAULT 'ALL', \`conditions\` json NOT NULL, \`notifyInApp\` tinyint NOT NULL DEFAULT 1, \`webhookIds\` json NULL, \`matchCount\` int NOT NULL DEFAULT '0', \`lastMatchedAt\` datetime NULL, \`createdAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), \`updatedAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), \`userId\` varchar(36) NULL, INDEX \`IDX_alert_rule_userId\` (\`userId\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
+      `CREATE TABLE \`alert_rule\` (\`id\` varchar(36) NOT NULL, \`name\` varchar(200) NOT NULL, \`isActive\` tinyint NOT NULL DEFAULT 1, \`scopeType\` enum ('ALL', 'CUSTOM_FEED', 'TAG', 'SOURCE', 'WATCHLIST') NOT NULL DEFAULT 'ALL', \`scopeValue\` varchar(255) NULL, \`matchMode\` enum ('ALL', 'ANY') NOT NULL DEFAULT 'ALL', \`conditions\` json NOT NULL, \`notifyInApp\` tinyint NOT NULL DEFAULT 1, \`webhookIds\` json NULL, \`matchCount\` int NOT NULL DEFAULT '0', \`lastMatchedAt\` datetime NULL, \`createdAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), \`updatedAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), \`userId\` varchar(36) NULL, INDEX \`IDX_alert_rule_userId\` (\`userId\`), INDEX \`IDX_alert_rule_userId_isActive\` (\`userId\`, \`isActive\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
     );
     await queryRunner.query(
       `ALTER TABLE \`alert_rule\` ADD CONSTRAINT \`FK_alert_rule_userId\` FOREIGN KEY (\`userId\`) REFERENCES \`user\`(\`id\`) ON DELETE CASCADE ON UPDATE NO ACTION`,
@@ -40,7 +40,7 @@ export class V2FeatureModulesSchema1796200100000 implements MigrationInterface {
     );
 
     await queryRunner.query(
-      `CREATE TABLE \`trending_topic\` (\`id\` varchar(36) NOT NULL, \`term\` varchar(128) NOT NULL, \`zScore\` double NOT NULL, \`burstMultiplier\` double NOT NULL, \`sourcesCount\` int NOT NULL, \`windowHours\` int NOT NULL DEFAULT '24', \`sampleArticleIds\` json NULL, \`isActive\` tinyint NOT NULL DEFAULT 1, \`detectedAt\` datetime NOT NULL, \`updatedAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), INDEX \`IDX_trending_topic_term\` (\`term\`), INDEX \`IDX_trending_topic_isActive\` (\`isActive\`), INDEX \`IDX_trending_topic_detectedAt\` (\`detectedAt\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
+      `CREATE TABLE \`trending_topic\` (\`id\` varchar(36) NOT NULL, \`term\` varchar(128) NOT NULL, \`zScore\` double NOT NULL, \`burstMultiplier\` double NOT NULL, \`sourcesCount\` int NOT NULL, \`windowHours\` int NOT NULL DEFAULT '24', \`sampleArticleIds\` json NULL, \`isActive\` tinyint NOT NULL DEFAULT 1, \`detectedAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6), \`updatedAt\` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), INDEX \`IDX_trending_topic_term\` (\`term\`), INDEX \`IDX_trending_topic_isActive\` (\`isActive\`), INDEX \`IDX_trending_topic_detectedAt\` (\`detectedAt\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,
     );
   }
 
