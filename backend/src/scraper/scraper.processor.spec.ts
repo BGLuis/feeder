@@ -252,7 +252,7 @@ describe('ScraperProcessor', () => {
       );
       const updatePayload = sourceRepo.update.mock.calls[0][1];
       expect(updatePayload.nextFetchAt.getTime()).toBeGreaterThan(
-        Date.now() - 1000,
+        Date.now() + 60 * 60 * 1000,
       );
     });
 
@@ -577,6 +577,7 @@ describe('ScraperProcessor', () => {
 
     it('skips an item whose link exceeds 700 characters with a warning', async () => {
       const longUrl = 'https://feed.example/' + 'x'.repeat(700);
+      const warn = jest.spyOn((processor as any).logger, 'warn');
       parseStringMock.mockResolvedValue({
         items: [
           { title: 'Too Long Link', link: longUrl },
@@ -594,6 +595,9 @@ describe('ScraperProcessor', () => {
       expect(articleRepo.save).toHaveBeenCalledTimes(1);
       const saved = articleRepo.save.mock.calls[0][0] as Article;
       expect(saved.url).toBe('https://feed.example/normal');
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('exceeding 700 characters'),
+      );
       expect(res).toEqual({ newArticles: 1 });
     });
 
