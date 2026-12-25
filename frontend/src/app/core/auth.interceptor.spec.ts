@@ -86,20 +86,20 @@ describe('authInterceptor', () => {
   it('does not redirect on 401 for /auth/login or /auth/passkey/verify requests', () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
-    http.post('http://localhost:3000/auth/login', {}).subscribe({
+    http.post('/api/auth/login', {}).subscribe({
       next: () => {},
       error: () => {},
     });
 
-    const loginReq = httpMock.expectOne('http://localhost:3000/auth/login');
+    const loginReq = httpMock.expectOne('/api/auth/login');
     loginReq.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
 
-    http.post('http://localhost:3000/auth/passkey/verify', {}).subscribe({
+    http.post('/api/auth/passkey/verify', {}).subscribe({
       next: () => {},
       error: () => {},
     });
 
-    const passkeyReq = httpMock.expectOne('http://localhost:3000/auth/passkey/verify');
+    const passkeyReq = httpMock.expectOne('/api/auth/passkey/verify');
     passkeyReq.flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
 
     expect(navigateSpy).not.toHaveBeenCalled();
