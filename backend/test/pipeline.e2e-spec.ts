@@ -95,7 +95,11 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
       );
     };
 
-    it('scheduler enqueues due sources, never-fetched first, then the most overdue', async () => {
+    it('scheduler enqueues due sources with a subscriber, never-fetched first, then the most overdue', async () => {
+      await ds.query(
+        'INSERT INTO `source` (id, url, name, nextFetchAt) VALUES (?, ?, ?, ?)',
+        ['src-orphan', 'https://o.example', 'src-orphan', '2019-01-01'],
+      );
       await addSubscribedSource(
         'src-recent',
         'https://a.example',
