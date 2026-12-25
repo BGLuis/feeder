@@ -1,20 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
 import { DataSource } from 'typeorm';
-import { User } from '../src/auth/entities/user.entity';
-import { UserCredential } from '../src/auth/entities/user-credential.entity';
 import { Article } from '../src/feeds/entities/article.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
-import { UserArticleState } from '../src/feeds/entities/user-article-state.entity';
 import { FeedsScheduler } from '../src/feeds/feeds.scheduler';
-import { InitialSchema1793557165894 } from '../src/migrations/1793557165894-InitialSchema';
-import { DeduplicateSubscriptions1793557200000 } from '../src/migrations/1793557200000-DeduplicateSubscriptions';
-import { WebhookSecretToText1793557300000 } from '../src/migrations/1793557300000-WebhookSecretToText';
-import { PasskeyUsernamelessSupport1796166400000 } from '../src/migrations/1796166400000-PasskeyUsernamelessSupport';
 import { ScraperProcessor } from '../src/scraper/scraper.processor';
 import { Webhook } from '../src/webhooks/entities/webhook.entity';
 
@@ -44,21 +38,8 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
     ds = await new DataSource({
       ...connection,
       database: dbName,
-      entities: [
-        User,
-        UserCredential,
-        Source,
-        Subscription,
-        Article,
-        UserArticleState,
-        Webhook,
-      ],
-      migrations: [
-        InitialSchema1793557165894,
-        DeduplicateSubscriptions1793557200000,
-        WebhookSecretToText1793557300000,
-        PasskeyUsernamelessSupport1796166400000,
-      ],
+      entities: [join(__dirname, '../src/**/*.entity.ts')],
+      migrations: [join(__dirname, '../src/migrations/*.ts')],
       synchronize: false,
     }).initialize();
   });
