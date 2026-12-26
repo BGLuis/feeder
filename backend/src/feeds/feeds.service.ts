@@ -695,9 +695,16 @@ export class FeedsService {
     if (patch.isSaved !== undefined) state.isSaved = patch.isSaved;
     if (patch.feedback !== undefined) state.feedback = patch.feedback;
 
-    const saved = await this.userArticleStateRepository.save(state);
-    // Retention may have deleted the article meanwhile; the save above then
-    // updates no row and still resolves.
+    // Retention may delete the article meanwhile: a new state then breaks the
+    // foreign key, and an existing one updates no row and still resolves.
+    const saved = await this.userArticleStateRepository
+      .save(state)
+      .catch((err: { code?: string }) => {
+        if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+          throw new NotFoundException('Article not found');
+        }
+        throw err;
+      });
     if (!(await this.articleRepository.findOne({ where: { id: articleId } }))) {
       throw new NotFoundException('Article not found');
     }

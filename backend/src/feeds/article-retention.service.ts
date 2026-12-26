@@ -78,10 +78,12 @@ export class ArticleRetentionService {
    * still holds at commit: a user saving one of them either finishes first, and
    * the article stays, or waits. The state query has no filter because READ
    * COMMITTED, chosen to avoid deadlocks on gap locks, only keeps locks on rows
-   * the query returns. The index hints keep MySQL from scanning a small table,
-   * which would also lock articles outside the batch. Articles locked by someone
-   * else wait for the next run. The source is locked first because deleting a
-   * source locks it before its articles.
+   * the query returns. The index hints keep MySQL from scanning a small table:
+   * the DELETE would wait for locked articles outside the batch, and the state
+   * query for the uncommitted state of a user who is waiting for the article, a
+   * deadlock. Articles locked by someone else are left for the next run. The
+   * source is locked first because deleting a source locks it before its
+   * articles.
    */
   private deleteBatch(sourceId: string, ids: string[]): Promise<number> {
     return this.dataSource.transaction('READ COMMITTED', async (manager) => {
@@ -89,7 +91,7 @@ export class ArticleRetentionService {
         sourceId,
       ]);
       const articles: { id: string }[] = await manager.query(
-        'SELECT /*+ INDEX(article PRIMARY) */ id FROM article WHERE id IN (?) FOR UPDATE SKIP LOCKED',
+        'SELECT id FROM article WHERE id IN (?) FOR UPDATE SKIP LOCKED',
         [ids],
       );
       if (articles.length === 0) return 0;
@@ -99,7 +101,7 @@ export class ArticleRetentionService {
         isSaved: number;
         feedback: unknown;
       }[] = await manager.query(
-        `SELECT articleId, isSaved, feedback
+        `SELECT /*+ INDEX(user_article_state) */ articleId, isSaved, feedback
           FROM user_article_state WHERE articleId IN (?) FOR SHARE`,
         [articles.map((article) => article.id)],
       );

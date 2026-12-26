@@ -298,23 +298,35 @@ describe('Article retention against MySQL (e2e)', () => {
     },
   );
 
-  it('saving an article while it is being deleted fails instead of pretending', async () => {
-    const source = await addSource();
-    await addArticles(source, KEEP_NEWEST_PER_SOURCE, daysAgo(1));
-    const [article] = await addArticles(source, 1, daysAgo(900));
-    await addState(article, false);
-    let save: Promise<unknown> | undefined;
+  it.each([
+    ['a first state row', false, 'FOR UPDATE'],
+    ['a first state row', false, 'FROM user_article_state'],
+    ['an existing state row', true, 'FROM user_article_state'],
+  ])(
+    'saving an article while it is being deleted is a 404 (%s: %s, during %s)',
+    async (_name, hasState, statement) => {
+      const source = await addSource();
+      await addArticles(source, KEEP_NEWEST_PER_SOURCE, daysAgo(1));
+      const [article] = await addArticles(
+        source,
+        RETENTION_BATCH_SIZE,
+        daysAgo(900),
+      );
+      if (hasState) await addState(article, false);
+      let save: Promise<unknown> | undefined;
 
-    await retention(
-      90,
-      duringBatch('FROM user_article_state', () => {
-        save = feedsService().setArticleSaved(userId, article, true);
-        save.catch(() => undefined);
-      }),
-    ).deleteOldArticles();
+      await retention(
+        90,
+        duringBatch(statement, () => {
+          save = feedsService().setArticleSaved(userId, article, true);
+          save.catch(() => undefined);
+        }),
+      ).deleteOldArticles();
 
-    await expect(save).rejects.toThrow('Article not found');
-  });
+      await expect(save).rejects.toThrow('Article not found');
+      await expect(surviving([article])).resolves.toEqual([]);
+    },
+  );
 
   it('a source removed during its batch does not deadlock', async () => {
     const source = await addSource();
