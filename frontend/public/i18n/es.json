@@ -304,7 +304,15 @@
     "DELETED": "Webhook eliminado",
     "DELETE_TITLE": "Eliminar Webhook",
     "DELETE_CONFIRM": "¿Estás seguro de que quieres eliminar este webhook? Esta acción no se puede deshacer.",
-    "DELETE_ERROR": "No se pudo eliminar el webhook"
+    "DELETE_ERROR": "No se pudo eliminar el webhook",
+    "TEST": "Enviar prueba",
+    "TEST_QUEUED": "Prueba en cola. El resultado aparecerá aquí.",
+    "TEST_ERROR": "No se pudo enviar la prueba",
+    "DELIVERIES": "Entregas recientes",
+    "DELIVERIES_EMPTY_TITLE": "Aún no hay entregas",
+    "DELIVERIES_EMPTY_DESC": "Envía una prueba o espera el próximo artículo. Las nuevas entregas aparecen aquí automáticamente.",
+    "DELIVERIES_ERROR": "No se pudieron cargar las entregas. Reintentando...",
+    "NO_RESPONSE": "Sin respuesta"
   },
   "ADMIN": {
     "TITLE": "Administración del Sistema",
