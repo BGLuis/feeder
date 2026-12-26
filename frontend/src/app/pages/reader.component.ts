@@ -7,6 +7,10 @@ import {
   OnDestroy,
   ViewChild,
   ElementRef,
+  HostListener,
+  Injector,
+  afterNextRender,
+  linkedSignal,
   type WritableSignal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -51,6 +55,16 @@ const DENSITY_KEY = 'feeder_reader_density';
 const READ_KEY = 'feeder_read_articles';
 const SAVED_KEY = 'feeder_saved_articles';
 const LOCAL_CAP = 1000;
+
+const SHORTCUTS = [
+  { key: 'j', label: 'TIMELINE.SHORTCUT_NEXT' },
+  { key: 'k', label: 'TIMELINE.SHORTCUT_PREVIOUS' },
+  { key: 'o', label: 'TIMELINE.SHORTCUT_OPEN' },
+  { key: 'm', label: 'TIMELINE.SHORTCUT_READ' },
+  { key: 's', label: 'TIMELINE.SHORTCUT_SAVE' },
+  { key: '/', label: 'TIMELINE.SHORTCUT_SEARCH' },
+  { key: '?', label: 'TIMELINE.SHORTCUT_HELP' },
+];
 
 @Component({
   selector: 'app-reader',
@@ -270,6 +284,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         [isRead]="isRead(article.id)"
                         [isSaved]="isSaved(article.id)"
                         [brandColor]="brandColor(article)"
@@ -284,6 +299,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         [isRead]="isRead(article.id)"
                         [brandColor]="brandColor(article)"
                         [openInNewTab]="openInNewTab()"
@@ -296,6 +312,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         density="compact"
                         [isRead]="isRead(article.id)"
                         [isSaved]="isSaved(article.id)"
@@ -321,6 +338,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         [isRead]="isRead(article.id)"
                         [isSaved]="isSaved(article.id)"
                         [brandColor]="brandColor(article)"
@@ -335,6 +353,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         [isRead]="isRead(article.id)"
                         [brandColor]="brandColor(article)"
                         [openInNewTab]="openInNewTab()"
@@ -347,6 +366,7 @@ const LOCAL_CAP = 1000;
                         class="rise-in block"
                         [style.--i]="$index < 8 ? $index : 8"
                         [article]="article"
+                        [selected]="article.id === selectedId()"
                         [density]="density()"
                         [isRead]="isRead(article.id)"
                         [isSaved]="isSaved(article.id)"
@@ -465,6 +485,31 @@ const LOCAL_CAP = 1000;
         </app-button>
       </div>
     </app-modal>
+
+    <!-- Keyboard Shortcuts Modal -->
+    <app-modal
+      [open]="helpOpen()"
+      [title]="'TIMELINE.SHORTCUTS_TITLE' | translate"
+      (close)="helpOpen.set(false)"
+    >
+      <dl class="space-y-3">
+        @for (shortcut of shortcuts; track shortcut.key) {
+          <div class="flex items-center justify-between gap-4">
+            <dt class="text-sm text-text-primary">{{ shortcut.label | translate }}</dt>
+            <dd>
+              <kbd
+                class="inline-flex min-w-6 items-center justify-center px-1.5 py-0.5 rounded-sm bg-bg-muted text-xs font-mono text-text-secondary"
+              >{{ shortcut.key }}</kbd>
+            </dd>
+          </div>
+        }
+      </dl>
+      <div footer>
+        <app-button variant="ghost" size="md" (click)="helpOpen.set(false)">
+          {{ 'COMMON.CLOSE' | translate }}
+        </app-button>
+      </div>
+    </app-modal>
   `,
 })
 export class ReaderComponent implements OnInit, OnDestroy {
@@ -475,6 +520,8 @@ export class ReaderComponent implements OnInit, OnDestroy {
   private route = inject(ActivatedRoute, { optional: true });
   private toast = inject(ToastService);
   private translate = inject(TranslateService);
+  private injector = inject(Injector);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   articles = signal<ArticleItem[]>([]);
   loading = signal(true);
@@ -645,6 +692,24 @@ export class ReaderComponent implements OnInit, OnDestroy {
       );
     }
     return this.t('TIMELINE.EMPTY_ALL_DESC', 'Nothing has landed here yet.');
+  });
+
+  readonly shortcuts = SHORTCUTS;
+  helpOpen = signal(false);
+
+  private visibleArticles = computed(() => this.visibleGroups().flatMap((g) => g.items));
+
+  /** When the selected article leaves the list, the next one still listed takes over, or else the previous one. */
+  selectedId = linkedSignal<ArticleItem[], string | null>({
+    source: this.visibleArticles,
+    computation: (list, previous) => {
+      const id = previous?.value ?? null;
+      const ids = new Set(list.map((a) => a.id));
+      if (!previous || id === null || ids.has(id)) return id;
+      const at = previous.source.findIndex((a) => a.id === id);
+      const nearest = [...previous.source.slice(at), ...previous.source.slice(0, at).reverse()];
+      return nearest.find((a) => ids.has(a.id))?.id ?? null;
+    },
   });
 
   async ngOnInit() {
@@ -1027,7 +1092,10 @@ export class ReaderComponent implements OnInit, OnDestroy {
         this.articles.set(newArticles);
         this.lastSyncedAt.set(new Date());
       } else {
-        this.articles.update((prev) => [...prev, ...newArticles]);
+        this.articles.update((prev) => {
+          const loaded = new Set(prev.map((a) => a.id));
+          return [...prev, ...newArticles.filter((a) => !loaded.has(a.id))];
+        });
       }
 
       this.hasMore.set(response.page < response.totalPages);
@@ -1066,6 +1134,69 @@ export class ReaderComponent implements OnInit, OnDestroy {
     if (!el) return;
     const x = e.pageX - el.offsetLeft;
     el.scrollLeft = this.scrollLeft - (x - this.startX) * 1.5;
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  onShortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as Partial<HTMLElement> | null;
+    if (target?.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (document.querySelector('[role="dialog"]')) return;
+
+    const key = event.key.toLowerCase();
+    if (!['j', 'k', 'o', 'm', 's', '?'].includes(key)) return;
+    event.preventDefault();
+
+    const focusedId = target?.closest?.('[data-article-id]')?.getAttribute('data-article-id');
+    if (focusedId) this.selectedId.set(focusedId);
+
+    if (key === 'j' || key === 'k') this.moveSelection(key === 'j' ? 1 : -1);
+    else if (!event.repeat) this.runShortcut(key);
+  }
+
+  private moveSelection(step: 1 | -1) {
+    const list = this.visibleArticles();
+    const next = list[list.findIndex((a) => a.id === this.selectedId()) + step];
+    if (next) {
+      this.selectedId.set(next.id);
+      this.revealSelection();
+    } else if (step === 1 && this.hasMore() && !this.loading()) {
+      this.loadArticles();
+    }
+  }
+
+  private runShortcut(key: string) {
+    if (key === '?') {
+      this.helpOpen.set(true);
+      return;
+    }
+    const article = this.visibleArticles().find((a) => a.id === this.selectedId());
+    if (!article) return;
+    if (key === 'o' && article.kind === 'DIGEST') {
+      this.openDigestPreview(article);
+      return;
+    }
+    if (key === 'o') this.selectedCard()?.querySelector('a')?.click();
+    if (key === 'm') this.toggleRead(article);
+    if (key === 's' && article.kind !== 'NOTICE') this.toggleSaved(article);
+    this.revealSelection();
+  }
+
+  /** Real focus, so that screen readers announce the card and Tab continues from it. */
+  private revealSelection() {
+    afterNextRender(
+      () => {
+        const card = this.selectedCard();
+        if (!card) return;
+        if (!card.contains(document.activeElement)) card.focus({ preventScroll: true });
+        card.scrollIntoView({ block: 'nearest' });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private selectedCard() {
+    return this.host.nativeElement.querySelector<HTMLElement>(`[data-article-id="${this.selectedId()}"]`);
   }
 
   private t(key: string, fallback: string, params?: Record<string, unknown>): string {
