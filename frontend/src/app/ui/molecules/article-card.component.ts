@@ -129,7 +129,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
         class="relative rounded-2xl border border-border-default bg-bg-surface p-6 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group flex flex-col gap-3"
       >
         <span
-          class="absolute left-[-1px] top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
+          class="absolute -left-px top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
           [class.scale-y-0]="isRead()"
           [class.scale-y-100]="!isRead()"
         ></span>

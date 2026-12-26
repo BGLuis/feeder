@@ -92,7 +92,7 @@ interface DeliveryOption {
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'RSS'"
                   (click)="setSourceType('RSS')"
-                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'RSS'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -108,7 +108,7 @@ interface DeliveryOption {
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'SCRAPE'"
                   (click)="setSourceType('SCRAPE')"
-                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'SCRAPE'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -124,7 +124,7 @@ interface DeliveryOption {
                   role="tab"
                   [attr.aria-selected]="sourceType() === 'API'"
                   (click)="setSourceType('API')"
-                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                  class="min-w-0 whitespace-nowrap flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium transition-all focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                   [class]="
                     sourceType() === 'API'
                       ? 'bg-bg-surface text-text-primary shadow-elevation-1'
@@ -215,7 +215,7 @@ interface DeliveryOption {
                   "
                   (blur)="addTag(tagInput.value); tagInput.value = ''; tagQuery.set('')"
                   placeholder="tech, engineering, release-notes..."
-                  class="flex-1 min-w-[140px] bg-transparent border-none focus:outline-none text-text-primary placeholder:text-text-tertiary text-sm px-2 py-1"
+                  class="flex-1 min-w-[140px] bg-transparent border-none focus:outline-hidden text-text-primary placeholder:text-text-tertiary text-sm px-2 py-1"
                 />
               </div>
               @if (filteredSuggestedTags().length > 0) {
@@ -293,7 +293,7 @@ interface DeliveryOption {
                     formControlName="apiHeaders"
                     rows="2"
                     placeholder='{"Authorization": "Bearer ..."}'
-                    class="w-full p-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-xs font-mono"
+                    class="w-full p-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring transition-colors text-xs font-mono"
                   ></textarea>
                   <span class="text-xs text-text-tertiary">
                     Headers are encrypted at rest before storage and never returned in API
@@ -313,7 +313,7 @@ interface DeliveryOption {
                       formControlName="apiBody"
                       rows="3"
                       placeholder='{"limit": 25, "filter": "published"}'
-                      class="w-full p-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors text-xs font-mono"
+                      class="w-full p-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring transition-colors text-xs font-mono"
                     ></textarea>
                   </div>
                 }
@@ -331,7 +331,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="itemsPath"
                         placeholder="data.items"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1">
@@ -343,7 +343,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="idPath"
                         placeholder="id"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1">
@@ -355,7 +355,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="titlePath"
                         placeholder="title"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1">
@@ -367,7 +367,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="urlPath"
                         placeholder="url"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1 sm:col-span-2">
@@ -379,7 +379,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="urlTemplate"
                         [placeholder]="'https://example.com/posts/{{id}}'"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1">
@@ -391,7 +391,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="contentPath"
                         placeholder="summary"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1">
@@ -403,7 +403,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="imagePath"
                         placeholder="cover.url"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                     <div class="flex flex-col gap-1 sm:col-span-2">
@@ -415,7 +415,7 @@ interface DeliveryOption {
                         type="text"
                         formControlName="datePath"
                         placeholder="published_at"
-                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+                        class="h-10 px-3 bg-bg-surface border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-xs font-mono focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
                       />
                     </div>
                   </div>
@@ -437,7 +437,7 @@ interface DeliveryOption {
                     role="radio"
                     [attr.aria-checked]="deliveryMode() === opt.value"
                     (click)="setDeliveryMode(opt.value)"
-                    class="min-w-0 overflow-hidden text-left p-3.5 rounded-xl border transition-all flex flex-col gap-1.5 focus-visible:outline-none focus-visible:shadow-focus-ring"
+                    class="min-w-0 overflow-hidden text-left p-3.5 rounded-xl border transition-all flex flex-col gap-1.5 focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                     [class]="
                       deliveryMode() === opt.value
                         ? 'border-border-accent bg-bg-accent-subtle text-text-primary shadow-elevation-1'

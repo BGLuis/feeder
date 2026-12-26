@@ -21,7 +21,7 @@ export type TagTone = 'neutral' | 'accent';
         <button
           type="button"
           (click)="remove.emit()"
-          class="inline-flex items-center justify-center p-0.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-current focus:outline-none"
+          class="inline-flex items-center justify-center p-0.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 text-current focus:outline-hidden"
           aria-label="Remover tag"
         >
           <svg lucideX class="w-3 h-3"></svg>

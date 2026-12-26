@@ -92,6 +92,6 @@ export class SegmentedComponent {
       this.value() === opt.value
         ? 'bg-bg-segment-selected text-text-primary shadow-elevation-1'
         : 'text-text-secondary hover:text-text-primary';
-    return `relative flex items-center justify-center gap-1.5 h-7 rounded-full ${padding} text-xs font-medium whitespace-nowrap transition-all select-none focus-visible:outline-none focus-visible:shadow-focus-ring ${active}`;
+    return `relative flex items-center justify-center gap-1.5 h-7 rounded-full ${padding} text-xs font-medium whitespace-nowrap transition-all select-none focus-visible:outline-hidden focus-visible:shadow-focus-ring ${active}`;
   }
 }
