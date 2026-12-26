@@ -334,6 +334,15 @@
     "LOGS_TITLE": "System Logs & Queue",
     "LOGS_SUBTITLE": "Live operational events stream",
     "REFRESH_LOGS": "Refresh Logs",
-    "NO_LOGS": "No recent log entries."
+    "NO_LOGS": "No recent log entries.",
+    "FAILING_TITLE": "Failing sources",
+    "FAILING_DESC": "Sources whose last fetch failed, limited to the 50 latest failures. They leave this list after a successful fetch.",
+    "FAILING_EMPTY": "No source is failing right now.",
+    "FAILING_LOAD_ERROR": "Failed to load failing sources",
+    "FAILING_PRIVATE": "Private source",
+    "FAILING_PRIVATE_HINT": "Name, address and error are visible only to its owner.",
+    "FAILING_SUBSCRIBERS": "Subscribers: {{count}}",
+    "FAILING_LAST_ERROR": "Last error: {{time}}",
+    "FAILING_MISSES": "Fetches in a row without new articles: {{count}}"
   }
 }
