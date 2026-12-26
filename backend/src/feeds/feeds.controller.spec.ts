@@ -1,21 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { FeedsController } from './feeds.controller';
 import { FeedsService } from './feeds.service';
+import { OPML_MAX_BYTES, OpmlService } from './opml.service';
 
 describe('FeedsController', () => {
   let app: INestApplication;
   let controller: FeedsController;
   let service: any;
+  let opmlService: any;
 
   beforeEach(async () => {
+    opmlService = {
+      exportFeeds: jest.fn().mockResolvedValue({ opml: '<opml/>', omitted: 2 }),
+      importFeeds: jest.fn().mockResolvedValue({ imported: 1 }),
+    };
     service = {
       subscribe: jest.fn().mockResolvedValue({ id: 'sub-1' }),
       testSource: jest
         .fn()
         .mockResolvedValue({ ok: true, status: 200, latencyMs: 12, items: [] }),
+      discoverFeeds: jest
+        .fn()
+        .mockResolvedValue([{ url: 'https://example.com/feed.xml' }]),
       findAll: jest.fn().mockResolvedValue([]),
       getStats: jest.fn().mockResolvedValue({
         unreadCount: 3,
@@ -24,6 +34,9 @@ describe('FeedsController', () => {
         tagsCount: 1,
         perTagCounts: [{ tag: 'tech', count: 5, unreadCount: 3 }],
       }),
+      getUnreadCounts: jest.fn().mockResolvedValue([]),
+      markArticlesRead: jest.fn().mockResolvedValue({ success: true }),
+      importArticleStates: jest.fn().mockResolvedValue({ success: true }),
       getArticles: jest.fn().mockResolvedValue({ data: [], total: 0 }),
       setArticleRead: jest.fn().mockResolvedValue({ isRead: true }),
       setArticleSaved: jest.fn().mockResolvedValue({ isSaved: true }),
@@ -49,7 +62,10 @@ describe('FeedsController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [FeedsController],
-      providers: [{ provide: FeedsService, useValue: service }],
+      providers: [
+        { provide: FeedsService, useValue: service },
+        { provide: OpmlService, useValue: opmlService },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -191,6 +207,62 @@ describe('FeedsController', () => {
     expect(service.markNotificationRead).toHaveBeenCalledWith('u1', validUuid);
   });
 
+  it('discovers the feeds of a public URL and rejects a private one with 400', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/discover')
+      .send({ url: 'https://example.com/' })
+      .expect(201, [{ url: 'https://example.com/feed.xml' }]);
+    expect(service.discoverFeeds).toHaveBeenCalledWith('https://example.com/');
+
+    service.discoverFeeds.mockClear();
+    for (const url of ['http://10.0.0.1/', 'http://localhost/', undefined]) {
+      await request(app.getHttpServer())
+        .post('/feeds/discover')
+        .send({ url })
+        .expect(400);
+    }
+    expect(service.discoverFeeds).not.toHaveBeenCalled();
+  });
+
+  it('GET unread-counts returns the counts of the caller', async () => {
+    await request(app.getHttpServer()).get('/feeds/unread-counts').expect(200);
+    expect(service.getUnreadCounts).toHaveBeenCalledWith('u1');
+  });
+
+  it('POST articles/mark-read requires a valid "before" and passes it as a Date', async () => {
+    const post = (body: object) =>
+      request(app.getHttpServer()).post('/feeds/articles/mark-read').send(body);
+
+    await post({}).expect(400);
+    await post({ before: 'yesterday' }).expect(400);
+    await post({ before: '+010000-01-01T00:00:00Z' }).expect(400);
+    await post({ before: '2026-01-01', sourceId: 'nope' }).expect(400);
+    expect(service.markArticlesRead).not.toHaveBeenCalled();
+
+    await post({ before: '2026-01-02T03:04:05Z', tag: 'tech' }).expect(201);
+    expect(service.markArticlesRead).toHaveBeenCalledWith('u1', {
+      before: new Date('2026-01-02T03:04:05Z'),
+      tag: 'tech',
+    });
+  });
+
+  it('POST articles/state/import accepts 1000 ids per list within the body limit, and no more', async () => {
+    const ids = Array.from({ length: 1001 }, () => randomUUID());
+    const post = (body: object) =>
+      request(app.getHttpServer())
+        .post('/feeds/articles/state/import')
+        .send(body);
+
+    await post({ readIds: ids, savedIds: [] }).expect(400);
+    await post({ readIds: ['not-a-uuid'], savedIds: [] }).expect(400);
+    await post({ readIds: [] }).expect(400);
+    expect(service.importArticleStates).not.toHaveBeenCalled();
+
+    const body = { readIds: ids.slice(1), savedIds: ids.slice(1) };
+    await post(body).expect(201);
+    expect(service.importArticleStates).toHaveBeenCalledWith('u1', body);
+  });
+
   it('delegates subscribe without name and with SelectorsDto aliases (url/imageUrl/date/author)', async () => {
     await request(app.getHttpServer())
       .post('/feeds/subscribe')
@@ -241,5 +313,39 @@ describe('FeedsController', () => {
     const req = { user: { id: 'u1' } };
     await controller.deleteSubscription(req, 'uuid-1');
     expect(service.deleteSubscription).toHaveBeenCalledWith('u1', 'uuid-1');
+  });
+
+  it('downloads the OPML file and tells how many feeds were left out', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/feeds/opml')
+      .expect(200)
+      .expect('Content-Type', 'text/x-opml; charset=utf-8')
+      .expect('Content-Disposition', /attachment; filename=".+\.opml"/)
+      .expect('X-Feeds-Omitted', '2');
+
+    expect(opmlService.exportFeeds).toHaveBeenCalledWith('u1');
+    expect(res.text ?? res.body.toString()).toBe('<opml/>');
+  });
+
+  it('imports the uploaded OPML file', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/opml')
+      .attach('file', Buffer.from('<opml/>'), 'feeds.opml')
+      .expect(201);
+
+    expect(opmlService.importFeeds).toHaveBeenCalledWith(
+      'u1',
+      Buffer.from('<opml/>'),
+    );
+  });
+
+  it('answers 413 to an OPML file over the cap and 400 to none, importing nothing', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/opml')
+      .attach('file', Buffer.alloc(OPML_MAX_BYTES + 1), 'big.opml')
+      .expect(413);
+    await request(app.getHttpServer()).post('/feeds/opml').expect(400);
+
+    expect(opmlService.importFeeds).not.toHaveBeenCalled();
   });
 });

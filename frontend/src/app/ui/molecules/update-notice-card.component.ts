@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { LucideBellRing, LucideExternalLink, LucideCheck } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { SelectableCardDirective } from './selectable-card.directive';
 import { BadgeComponent } from '../atoms/badge.component';
 import { ButtonComponent } from '../atoms/button.component';
 import { ArticleItem } from '../../core/services/feeds.service';
@@ -13,6 +14,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
   selector: 'app-update-notice-card',
   standalone: true,
   host: { class: 'block' },
+  hostDirectives: [{ directive: SelectableCardDirective, inputs: ['article', 'selected'] }],
   imports: [
     CommonModule,
     TranslatePipe,

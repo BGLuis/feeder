@@ -13,9 +13,11 @@ import {
   LucideNewspaper,
   LucideRss,
 } from '@lucide/angular';
+import { TranslatePipe } from '@ngx-translate/core';
 import {
   ApiConfig,
   DeliveryMode,
+  DiscoveredFeed,
   FeedsService,
   FeedSubscriptionPayload,
   SourceType,
@@ -40,11 +42,18 @@ interface DeliveryOption {
   description: string;
 }
 
+interface Discovery {
+  url: string;
+  status: 'searching' | 'done' | 'failed';
+  feeds: DiscoveredFeed[];
+}
+
 @Component({
   selector: 'app-discover',
   standalone: true,
   imports: [
     ReactiveFormsModule,
+    TranslatePipe,
     LucideArrowRight,
     LucideBell,
     LucideCode,
@@ -139,13 +148,20 @@ interface DeliveryOption {
 
             <!-- URL -->
             <div class="flex flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <label class="text-label text-text-primary" for="url">
+              <div class="flex flex-wrap items-center gap-2">
+                <label class="text-label text-text-primary mr-auto" for="url">
                   {{ urlLabel() }}
                 </label>
+                <span role="status" class="text-xs text-text-secondary">
+                  @if (discoveryStatusKey(); as key) {
+                    {{ key | translate }}
+                  }
+                </span>
                 @if (detectedUrlHint(); as hint) {
                   <button
                     type="button"
+                    id="url-type-hint"
+                    (mousedown)="keepUrlFocused($event)"
                     (click)="setSourceType(hint.type)"
                     class="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full transition-colors"
                     [class]="
@@ -169,7 +185,47 @@ interface DeliveryOption {
                 [monospace]="true"
                 [placeholder]="urlPlaceholder()"
                 (valueChange)="typedUrl.set($event)"
+                (blurred)="discoverFeeds()"
               ></app-input>
+              @if (feedChoices().length > 0) {
+                <fieldset class="flex flex-col gap-2 pt-1 min-w-0">
+                  <legend class="text-xs text-text-secondary mb-1">
+                    {{ 'DISCOVER.PICK' | translate }}
+                  </legend>
+                  <div class="flex flex-col gap-2 max-h-64 overflow-y-auto">
+                    @for (feed of feedChoices(); track feed.url) {
+                      <label
+                        class="flex items-center gap-3 p-3 rounded-xl border cursor-pointer transition-colors"
+                        [class]="
+                          feed.url === selectedFeed()?.url
+                            ? 'border-border-accent bg-bg-accent-subtle'
+                            : 'border-border-default bg-bg-field hover:bg-bg-hover'
+                        "
+                      >
+                        <input
+                          type="radio"
+                          name="discovered-feed"
+                          class="shrink-0"
+                          [value]="feed.url"
+                          [checked]="feed.url === selectedFeed()?.url"
+                          (change)="pickedFeedUrl.set(feed.url)"
+                        />
+                        <span class="min-w-0 flex-1">
+                          <span class="block truncate text-sm font-medium text-text-primary">{{
+                            feed.title || feed.url
+                          }}</span>
+                          <span class="block truncate text-xs font-mono text-text-tertiary">{{
+                            feed.url
+                          }}</span>
+                        </span>
+                        <span class="shrink-0 text-xs text-text-secondary">{{
+                          feed.type === 'application/atom+xml' ? 'Atom' : 'RSS'
+                        }}</span>
+                      </label>
+                    }
+                  </div>
+                </fieldset>
+              }
             </div>
 
             <!-- Optional Name -->
@@ -498,7 +554,10 @@ interface DeliveryOption {
               <app-alert tone="danger" [description]="error()!"></app-alert>
             }
 
-            <div class="pt-2 flex flex-wrap items-center justify-between gap-3">
+            <div
+              class="pt-2 flex flex-wrap items-center justify-between gap-3"
+              (mousedown)="keepUrlFocused($event)"
+            >
               <app-button
                 (click)="onTestSource()"
                 [disabled]="form.get('url')?.invalid || testing()"
@@ -698,6 +757,32 @@ export class DiscoverComponent implements OnInit {
   existingTags = signal<string[]>([]);
   tagQuery = signal('');
   typedUrl = signal('');
+  pickedFeedUrl = signal<string | null>(null);
+  private lastDiscovery = signal<Discovery | null>(null);
+  private lastDiscoveryFeeds: Promise<DiscoveredFeed[]> = Promise.resolve([]);
+
+  /** Discovery of the URL in the field; an answer for any other URL is stale. */
+  private discovery = computed(() => {
+    const last = this.lastDiscovery();
+    return this.sourceType() === 'RSS' && last?.url === this.typedUrl().trim() ? last : null;
+  });
+
+  private urlIsFeed = computed(() => {
+    const found = this.discovery();
+    return found?.feeds.length === 1 && found.feeds[0].url === found.url;
+  });
+
+  feedChoices = computed(() => (this.urlIsFeed() ? [] : (this.discovery()?.feeds ?? [])));
+
+  selectedFeed = computed(() => this.selectFeed(this.discovery()?.feeds ?? []));
+
+  discoveryStatusKey = computed(() => {
+    const found = this.discovery();
+    if (!found || this.urlIsFeed()) return null;
+    if (found.status === 'failed') return 'DISCOVER.FAILED';
+    if (found.status === 'searching') return 'DISCOVER.SEARCHING';
+    return found.feeds.length > 0 ? 'DISCOVER.FOUND' : 'DISCOVER.NOT_FOUND';
+  });
 
   filteredSuggestedTags = computed(() => {
     const selected = new Set(this.currentTags());
@@ -725,6 +810,15 @@ export class DiscoverComponent implements OnInit {
   }
 
   detectedUrlHint = computed<{ type: SourceType; label: string } | null>(() => {
+    const guess = this.guessedUrlHint();
+    const found = this.discovery();
+    if (found?.status !== 'done') return guess;
+    if (this.urlIsFeed()) return { type: 'RSS', label: 'RSS / Atom detected' };
+    if (found.feeds.length > 0) return null;
+    return guess?.type === 'RSS' ? null : guess;
+  });
+
+  private guessedUrlHint = computed<{ type: SourceType; label: string } | null>(() => {
     const raw = this.typedUrl().trim().toLowerCase();
     if (!raw || !raw.startsWith('http')) return null;
     if (/\.(rss|xml|atom)(\?|$)|\/(feed|rss|atom)(\/|\?|$)/.test(raw)) {
@@ -826,6 +920,59 @@ export class DiscoverComponent implements OnInit {
   setSourceType(type: SourceType) {
     this.sourceType.set(type);
     this.error.set(null);
+    this.discoverFeeds();
+  }
+
+  /**
+   * Leaving the URL field may insert the feed list above the pressed button before
+   * the mouse is released, which loses the click. The click handler runs the
+   * discovery itself.
+   */
+  keepUrlFocused(event: MouseEvent) {
+    if (document.activeElement?.id === 'url') event.preventDefault();
+  }
+
+  /** Never rejects: a URL whose discovery failed has no feeds to offer. */
+  discoverFeeds(): Promise<DiscoveredFeed[]> {
+    const url = this.form.value.url?.trim();
+    if (this.sourceType() !== 'RSS' || !url || this.form.controls.url.invalid) {
+      return Promise.resolve([]);
+    }
+    const last = this.lastDiscovery();
+    if (last?.url !== url || last.status === 'failed') {
+      this.pickedFeedUrl.set(null);
+      this.lastDiscoveryFeeds = this.fetchFeeds(url);
+    }
+    return this.lastDiscoveryFeeds;
+  }
+
+  private async fetchFeeds(url: string): Promise<DiscoveredFeed[]> {
+    const search: Discovery = { url, status: 'searching', feeds: [] };
+    this.lastDiscovery.set(search);
+    let result: Discovery;
+    try {
+      result = { url, status: 'done', feeds: await this.feedsService.discoverFeeds(url) };
+    } catch {
+      result = { url, status: 'failed', feeds: [] };
+    }
+    if (this.lastDiscovery() === search) this.showResult(result);
+    return result.feeds;
+  }
+
+  /** The result may remove the hint button; without this its focus would fall to the body. */
+  private showResult(result: Discovery) {
+    const hintFocused = document.activeElement?.id === 'url-type-hint';
+    this.lastDiscovery.set(result);
+    if (hintFocused && !this.detectedUrlHint()) document.getElementById('url')?.focus();
+  }
+
+  /** The first feed of a page is its main one, so it stands until the user picks another. */
+  private selectFeed(feeds: DiscoveredFeed[]): DiscoveredFeed | undefined {
+    return feeds.find((feed) => feed.url === this.pickedFeedUrl()) ?? feeds[0];
+  }
+
+  private async resolveUrl(typedUrl: string): Promise<string> {
+    return this.selectFeed(await this.discoverFeeds())?.url ?? typedUrl;
   }
 
   setDeliveryMode(mode: DeliveryMode) {
@@ -928,6 +1075,7 @@ export class DiscoverComponent implements OnInit {
         selectors: selectors ?? null,
         apiConfig: apiConfig ?? null,
       };
+      payload.url = await this.resolveUrl(payload.url);
       const result = await this.feedsService.testSource(payload);
       this.preview.set(result);
     } catch (err: any) {
@@ -970,9 +1118,10 @@ export class DiscoverComponent implements OnInit {
         selectors,
         apiConfig,
       };
+      payload.url = await this.resolveUrl(payload.url);
       await this.feedsService.subscribe(payload);
       this.toast.success('Source subscribed', {
-        description: trimmedName || val.url || undefined,
+        description: trimmedName || payload.url,
       });
       this.router.navigate(['/']);
     } catch (err: any) {

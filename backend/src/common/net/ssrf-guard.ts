@@ -190,7 +190,11 @@ export async function safeFetch(
       currentUrl = (
         await assertUrlAllowed(next.toString(), allowedHostsCsv)
       ).toString();
+      // Cache validators describe the URL they came from: another one could
+      // answer 304 for content we never received.
       const headers = new Headers(init.headers);
+      headers.delete('if-none-match');
+      headers.delete('if-modified-since');
       for (const name of [...headers.keys()]) {
         if (leavesOrigin && !CROSS_ORIGIN_HEADERS.has(name)) {
           headers.delete(name);

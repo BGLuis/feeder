@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../api.token';
 
 export type SourceType = 'RSS' | 'SCRAPE' | 'API';
@@ -53,12 +53,13 @@ export interface FeedSubscription {
     selectors?: Record<string, unknown> | null;
     type?: SourceType | string;
     deliveryMode?: DeliveryMode;
-    apiConfig?: ApiConfig | null;
+    isPrivate?: boolean;
+    hasHiddenConfig?: boolean;
     lastFetchAt?: string | null;
     nextFetchAt?: string | null;
     consecutiveMisses?: number;
     lastError?: string | null;
-    lastSnapshotHash?: string | null;
+    lastErrorAt?: string | null;
   };
 }
 
@@ -163,6 +164,12 @@ export interface TestSourceResponse {
   error?: string;
 }
 
+export interface DiscoveredFeed {
+  url: string;
+  title?: string;
+  type?: string;
+}
+
 export interface CustomFeed {
   id: string;
   name: string;
@@ -211,6 +218,16 @@ export interface NotificationsResponse {
   total: number;
 }
 
+export interface OpmlImportResult {
+  imported: number;
+  alreadySubscribed: number;
+  remaining: number;
+  rejected: Array<{ url: string; reason: string }>;
+}
+
+// Subscribing waits for the discovery, so it must end even if the API hangs.
+const DISCOVER_TIMEOUT_MS = 15_000;
+
 @Injectable({ providedIn: 'root' })
 export class FeedsService {
   private http = inject(HttpClient);
@@ -220,6 +237,7 @@ export class FeedsService {
   stats = signal<FeedStats | null>(null);
   customFeeds = signal<CustomFeed[]>([]);
   unreadNotificationsCount = signal<number>(0);
+  private statsTimer?: ReturnType<typeof setTimeout>;
 
   getSubscriptions(): Promise<FeedSubscription[]> {
     return firstValueFrom(this.http.get<FeedSubscription[]>(this.apiUrl));
@@ -287,13 +305,42 @@ export class FeedsService {
 
   markRead(id: string, isRead: boolean): Promise<ArticleStateResponse> {
     return firstValueFrom(
-      this.http.post<ArticleStateResponse>(`${this.apiUrl}/articles/${id}/read`, { isRead }),
-    );
+      this.http.post<ArticleStateResponse>(
+        `${this.apiUrl}/articles/${id}/read`,
+        { isRead },
+        // Opening an article in the same tab unloads the page that sends this.
+        { keepalive: true },
+      ),
+    ).then((res) => {
+      this.refreshStatsSoon();
+      return res;
+    });
   }
 
   toggleSaved(id: string, isSaved: boolean): Promise<ArticleStateResponse> {
     return firstValueFrom(
       this.http.post<ArticleStateResponse>(`${this.apiUrl}/articles/${id}/save`, { isSaved }),
+    ).then((res) => {
+      this.refreshStatsSoon();
+      return res;
+    });
+  }
+
+  markAllRead(query: { tag?: string; sourceId?: string; before: string }): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ success: boolean }>(`${this.apiUrl}/articles/mark-read`, query),
+    ).then((res) => {
+      this.refreshStatsSoon();
+      return res;
+    });
+  }
+
+  importArticleStates(readIds: string[], savedIds: string[]): Promise<{ success: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ success: boolean }>(`${this.apiUrl}/articles/state/import`, {
+        readIds,
+        savedIds,
+      }),
     );
   }
 
@@ -306,6 +353,14 @@ export class FeedsService {
   testSource(payload: TestSourcePayload): Promise<TestSourceResponse> {
     return firstValueFrom(
       this.http.post<TestSourceResponse>(`${this.apiUrl}/test-source`, payload),
+    );
+  }
+
+  discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    return firstValueFrom(
+      this.http
+        .post<DiscoveredFeed[]>(`${this.apiUrl}/discover`, { url })
+        .pipe(timeout(DISCOVER_TIMEOUT_MS)),
     );
   }
 
@@ -378,6 +433,29 @@ export class FeedsService {
       this.unreadNotificationsCount.set(0);
       return res;
     });
+  }
+
+  exportOpml(): Promise<{ file: Blob; omitted: number }> {
+    return firstValueFrom(
+      this.http.get(`${this.apiUrl}/opml`, { responseType: 'blob', observe: 'response' }),
+    ).then((res) => ({
+      file: res.body!,
+      omitted: Number(res.headers.get('X-Feeds-Omitted') ?? 0),
+    }));
+  }
+
+  importOpml(file: File): Promise<OpmlImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return firstValueFrom(this.http.post<OpmlImportResult>(`${this.apiUrl}/opml`, form));
+  }
+
+  /** One request for a burst of changes: the API allows 120 requests a minute. */
+  private refreshStatsSoon() {
+    clearTimeout(this.statsTimer);
+    this.statsTimer = setTimeout(() => {
+      this.getStats().catch(() => undefined);
+    }, 500);
   }
 
   private buildArticlesParams(query: ArticlesQuery): URLSearchParams {

@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
@@ -19,6 +19,9 @@ import {
 } from '@simplewebauthn/server';
 import { User } from './entities/user.entity';
 import { UserCredential } from './entities/user-credential.entity';
+import { DeleteAccountDto } from './dto/auth.dto';
+import { Source } from '../feeds/entities/source.entity';
+import { Subscription } from '../feeds/entities/subscription.entity';
 
 // Pre-computed bcrypt hash of a random string; used to keep response timing
 // roughly constant when the account does not exist / has no password.
@@ -143,6 +146,14 @@ export class AuthService implements OnModuleDestroy {
   }
 
   async verifyPasskey(email: string | undefined, clientResponse: any) {
+    const user = await this.verifyAssertion(email, clientResponse);
+    return { access_token: this.jwtService.sign(this.buildPayload(user)) };
+  }
+
+  private async verifyAssertion(
+    email: string | undefined,
+    clientResponse: any,
+  ): Promise<User> {
     const claimedChallenge =
       this.extractChallengeFromClientResponse(clientResponse);
     if (!claimedChallenge) {
@@ -240,7 +251,7 @@ export class AuthService implements OnModuleDestroy {
     if (verification?.verified && verification.authenticationInfo) {
       credential.counter = verification.authenticationInfo.newCounter;
       await this.credentialRepository.save(credential);
-      return { access_token: this.jwtService.sign(this.buildPayload(user)) };
+      return user;
     }
 
     throw new UnauthorizedException('Verification failed');
@@ -357,12 +368,96 @@ export class AuthService implements OnModuleDestroy {
       }
     }
 
-    await this.userRepository.save(user);
+    // Not save(): from this stale copy it would write an old password hash back,
+    // or insert the user again if the account was deleted meanwhile.
+    await this.userRepository.update(user.id, {
+      name: user.name,
+      email: user.email,
+    });
 
     return {
       message: 'Profile updated successfully',
       access_token: this.jwtService.sign(this.buildPayload(user)),
     };
+  }
+
+  async getProfile(userId: string) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      createdAt: user.createdAt,
+      hasPassword: Boolean(user.password),
+    };
+  }
+
+  async changePassword(userId: string, current: string, next: string) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+    // There is nothing to re-authenticate with here, and a token alone must not
+    // be able to set a password.
+    if (!user.password) {
+      throw new BadRequestException('This account has no password');
+    }
+    if (!(await bcrypt.compare(current, user.password))) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    await this.userRepository.update(user.id, {
+      password: await bcrypt.hash(next, 12),
+    });
+    return { message: 'Password updated successfully' };
+  }
+
+  async deleteAccount(userId: string, proof: DeleteAccountDto) {
+    const user = await this.userRepository.findOne({ where: { id: userId } });
+    if (!user) throw new UnauthorizedException('User not found');
+
+    if (user.password) {
+      if (!proof.password) {
+        throw new BadRequestException('Password is required');
+      }
+      if (!(await bcrypt.compare(proof.password, user.password))) {
+        throw new UnauthorizedException('Invalid credentials');
+      }
+    } else {
+      if (!proof.clientResponse) {
+        throw new BadRequestException('Passkey assertion is required');
+      }
+      const owner = await this.verifyAssertion(
+        user.email,
+        proof.clientResponse,
+      );
+      if (owner.id !== user.id) {
+        throw new UnauthorizedException('Verification failed');
+      }
+    }
+
+    await this.userRepository.manager.transaction(async (manager) => {
+      const privateSubscriptions = await manager.find(Subscription, {
+        where: { user: { id: user.id }, source: { isPrivate: true } },
+        relations: { source: true },
+      });
+      const sourceIds = privateSubscriptions.map((sub) => sub.source.id);
+
+      // Everything else the user owns goes with the row, by ON DELETE CASCADE.
+      await manager.delete(User, user.id);
+
+      if (sourceIds.length === 0) return;
+      const stillUsed = await manager.find(Subscription, {
+        where: { source: { id: In(sourceIds) } },
+        relations: { source: true },
+      });
+      const usedIds = new Set(stillUsed.map((sub) => sub.source.id));
+      const orphanIds = sourceIds.filter((id) => !usedIds.has(id));
+      if (orphanIds.length > 0) await manager.delete(Source, orphanIds);
+    });
+
+    return { deleted: true };
   }
 
   private buildPayload(user: User) {

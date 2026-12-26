@@ -224,6 +224,7 @@ type ViewFilter = 'all' | 'unread' | 'saved';
                 [openInNewTab]="openInNewTab()"
                 (markRead)="toggleArticleRead(article)"
                 (toggleSave)="toggleArticleSaved(article)"
+                (openLink)="markArticleRead(article, true)"
                 (feedbackChange)="onFeedbackChange($event)"
                 (watchDiff)="onWatchDiff(article)"
               ></app-article-card>

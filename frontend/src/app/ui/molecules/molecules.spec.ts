@@ -36,6 +36,7 @@ import enJson from '../../../../public/i18n/en.json';
       [isRead]="cardRead()"
       (markRead)="onMarkRead($event)"
       (toggleSave)="onToggleSave($event)"
+      (openLink)="openLinkEvents.push($event)"
       (feedbackChange)="feedbackEvents.push($event)"
       (watchDiff)="watchDiffEvents.push($event)"
       (openCluster)="clusterEvents.push($event)"
@@ -70,7 +71,11 @@ class TestHostComponent {
     id: 1,
     customName: 'Custom Blog Name',
     tags: ['tech', 'news'],
-    source: { url: 'https://tech.example.com/rss', consecutiveMisses: 0 },
+    source: {
+      url: 'https://tech.example.com/rss',
+      consecutiveMisses: 0,
+      lastFetchAt: new Date().toISOString(),
+    },
   };
   mockWebhook = {
     id: 10,
@@ -125,6 +130,7 @@ class TestHostComponent {
   savedEvents: any[] = [];
   feedbackEvents: any[] = [];
   watchDiffEvents: any[] = [];
+  openLinkEvents: any[] = [];
   clusterEvents: string[] = [];
   alertDismissed = false;
   feedRefreshed = false;
@@ -200,6 +206,18 @@ describe('molecules', () => {
     expect(fixture.componentInstance.readEvents.length).toBe(1);
   });
 
+  it('opening an article emits only openLink: markRead is a toggle and would flip a read article to unread', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.detectChanges();
+
+    const title = fixture.nativeElement.querySelector('app-article-card h2 a') as HTMLElement;
+    title.addEventListener('click', (e) => e.preventDefault());
+    title.click();
+
+    expect(fixture.componentInstance.openLinkEvents.length).toBe(1);
+    expect(fixture.componentInstance.readEvents.length).toBe(0);
+  });
+
   it('alert renders title, description, and handles dismiss', () => {
     const fixture = TestBed.createComponent(TestHostComponent);
     fixture.detectChanges();
@@ -224,13 +242,13 @@ describe('molecules', () => {
     expect(statEl.textContent).toContain('+12%');
   });
 
-  it('subscription-row displays feed title, healthy status, and emits events', () => {
+  it('subscription-row displays feed title, synced status, and emits events', () => {
     const fixture = TestBed.createComponent(TestHostComponent);
     fixture.detectChanges();
 
     const row = fixture.nativeElement.querySelector('app-subscription-row') as HTMLElement;
     expect(row.textContent).toContain('Custom Blog Name');
-    expect(row.textContent).toContain('Healthy');
+    expect(row.textContent).toContain('Synced');
 
     const refreshBtn = row.querySelector('button[title="Force sync"]') as HTMLButtonElement;
     expect(refreshBtn).toBeTruthy();

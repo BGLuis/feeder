@@ -15,6 +15,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       context.getClass(),
     ]);
     if (isPublic) return true;
+    // The guard is global and also set on most controllers. Only Passport sets
+    // request.user, after a valid token, so there is no need to run it (and load
+    // the user) again for the same request.
+    const { user } = context.switchToHttp().getRequest<{ user?: unknown }>();
+    if (user) return true;
     return super.canActivate(context);
   }
 }

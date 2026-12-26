@@ -15,7 +15,7 @@ import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
 import { envValidationSchema } from './config/env.validation';
-import { deduplicateSubscriptionsPreSync } from './database/deduplicate-subscriptions';
+import { deduplicatePreSync } from './database/deduplicate-subscriptions';
 import { FeedsModule } from './feeds/feeds.module';
 import { LoggingModule } from './logging/logging.module';
 import { ScraperModule } from './scraper/scraper.module';
@@ -55,7 +55,7 @@ function loadOptionalModule(relativePath: string, exportName: string): any[] {
         const dbName = configService.get<string>('DB_NAME', 'feeder');
 
         if (!isProduction) {
-          await deduplicateSubscriptionsPreSync({
+          await deduplicatePreSync({
             host: dbHost,
             port: dbPort,
             user: dbUser,

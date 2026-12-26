@@ -100,6 +100,21 @@ describe('AdminService', () => {
           lastFetchAt: new Date('2026-01-01T00:00:00Z'),
           consecutiveMisses: 0,
         },
+        {
+          id: 'src-private',
+          name: 'My bank',
+          url: 'https://private.example/rss?token=s3cret',
+          isPrivate: true,
+          lastError:
+            'Feed https://private.example/rss?token=s3cret responded 401',
+          lastErrorAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'src-private-ok',
+          name: 'My bank',
+          isPrivate: true,
+          lastFetchAt: new Date('2026-01-01T00:00:00Z'),
+        },
       ]),
     };
 
@@ -121,6 +136,10 @@ describe('AdminService', () => {
     expect(overview.queues.webhooks.failed).toBe(1);
     expect(overview.queues.intelligence.waiting).toBe(2);
     expect(overview.recentLogs[0]).toContain('TechFeed');
+    expect(overview.recentLogs[1]).toContain(
+      'ERROR source=private:src-private',
+    );
+    expect(overview.recentLogs.join()).not.toMatch(/s3cret|My bank/);
   });
 
   it('fetchAllActiveSources enqueues only sources with active (non-paused) subscriptions', async () => {
@@ -162,5 +181,88 @@ describe('AdminService', () => {
     expect(qb.andWhere).toHaveBeenCalledWith('subscription.id IS NULL');
     expect(sourceRepository.delete).toHaveBeenCalledWith(['d-1', 'd-2']);
     expect(result).toEqual({ deletedCount: 2 });
+  });
+
+  describe('getFailingSources', () => {
+    const secretUrl = 'https://private.example/rss?token=s3cret';
+    const failing = (overrides: Partial<Source>) => ({
+      id: 'src-1',
+      name: 'TechFeed',
+      url: 'https://tech.example/rss',
+      type: 'RSS',
+      isPrivate: false,
+      lastError: 'Feed https://tech.example/rss responded 500',
+      lastErrorAt: new Date('2026-01-01T00:00:00Z'),
+      consecutiveMisses: 2,
+      nextFetchAt: new Date('2026-01-02T00:00:00Z'),
+      ...overrides,
+    });
+    const mockRows = (entities: unknown[], raw: unknown[]) => {
+      const qb: any = {
+        getRawAndEntities: jest.fn().mockResolvedValue({ entities, raw }),
+      };
+      for (const method of [
+        'select',
+        'addSelect',
+        'leftJoin',
+        'where',
+        'groupBy',
+        'orderBy',
+        'limit',
+      ]) {
+        qb[method] = jest.fn().mockReturnThis();
+      }
+      sourceRepository.createQueryBuilder.mockReturnValueOnce(qb);
+      return qb;
+    };
+
+    it('returns only the fields the page needs, never selectors or apiConfig', async () => {
+      const qb = mockRows(
+        [
+          failing({
+            selectors: { script: 'steal()' },
+            apiConfig: { headers: 'encrypted' },
+          }),
+        ],
+        [{ subscriberCount: '4' }],
+      );
+
+      await expect(service.getFailingSources()).resolves.toEqual([
+        {
+          ...failing({}),
+          subscriberCount: 4,
+        },
+      ]);
+      const selected = qb.select.mock.calls.flat(2);
+      expect(selected).not.toContain('source.selectors');
+      expect(selected).not.toContain('source.apiConfig');
+      expect(qb.limit).toHaveBeenCalledWith(50);
+    });
+
+    it('hides the name, URL and error text of a private source', async () => {
+      mockRows(
+        [
+          failing({
+            name: 'My bank',
+            url: secretUrl,
+            isPrivate: true,
+            lastError: `Feed ${secretUrl} responded 401`,
+          }),
+        ],
+        [{ subscriberCount: '1' }],
+      );
+
+      const [source] = await service.getFailingSources();
+
+      expect(source).toMatchObject({
+        id: 'src-1',
+        isPrivate: true,
+        name: null,
+        url: null,
+        lastError: null,
+        consecutiveMisses: 2,
+      });
+      expect(JSON.stringify(source)).not.toMatch(/s3cret|My bank/);
+    });
   });
 });

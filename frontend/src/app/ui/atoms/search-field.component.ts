@@ -65,6 +65,8 @@ export class SearchFieldComponent {
   @HostListener('window:keydown', ['$event'])
   handleGlobalShortcut(e: KeyboardEvent) {
     if (!this.showShortcut() || this.disabled()) return;
+    const dialog = document.querySelector('[role="dialog"]');
+    if (dialog && !dialog.contains(this.inputRef?.nativeElement ?? null)) return;
     if (e.key === '/' && document.activeElement !== this.inputRef?.nativeElement) {
       const activeTag = document.activeElement?.tagName;
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {

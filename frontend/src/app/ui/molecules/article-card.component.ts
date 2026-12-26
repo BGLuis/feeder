@@ -16,6 +16,7 @@ import {
   LucideEye,
 } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { SelectableCardDirective } from './selectable-card.directive';
 import { ArticleFeedback } from '../../core/services/feeds.service';
 import { API_BASE_URL } from '../../core/api.token';
 import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
@@ -26,6 +27,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
   selector: 'app-article-card',
   standalone: true,
   host: { class: 'block' },
+  hostDirectives: [{ directive: SelectableCardDirective, inputs: ['article', 'selected'] }],
   imports: [
     CommonModule,
     TranslatePipe,
@@ -481,7 +483,6 @@ export class ArticleCardComponent {
   }
 
   onOpen(_e: MouseEvent) {
-    this.markRead.emit(this.article());
     this.openLink.emit(this.article());
   }
 }
