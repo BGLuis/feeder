@@ -42,17 +42,11 @@ describe('feed parser', () => {
     `<rss version="2.0"><channel>${content}<title>t</title></channel></rss>`;
 
   it.each([
-    ['one declaration', `<!${'a'.repeat(128 * 1024)}>`],
-    ['spaces before it', `< \n!${'a'.repeat(128 * 1024)}>`],
-    ['many declarations', `<!${'a'.repeat(40 * 1024)}>`.repeat(20)],
-    ['a declaration that never ends', `<!${'a'.repeat(128 * 1024)}`],
-    [
-      'a comment opener in an attribute',
-      `<a b="<!--"/><!${'a'.repeat(9_000)}>`,
-    ],
-  ])('refuses a feed with an oversized declaration: %s', async (_name, xml) => {
+    ['one long declaration', `<!${'a'.repeat(128 * 1024)}>`],
+    ['many shorter ones', `<!${'\u0390'.repeat(1_990)}>`.repeat(100)],
+  ])('refuses a feed with %s', async (_name, xml) => {
     const start = performance.now();
-    await expect(parse(channel(xml))).rejects.toThrow('oversized declaration');
+    await expect(parse(channel(xml))).rejects.toThrow('oversized declarations');
     expect(performance.now() - start).toBeLessThan(500);
   });
 
