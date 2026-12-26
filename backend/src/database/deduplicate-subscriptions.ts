@@ -100,11 +100,51 @@ export async function deduplicateSubscriptions(executor: {
 }
 
 /**
+ * Merges user_article_state rows with the same (userId, articleId) into the one
+ * with the lowest id (read/saved if any copy was, latest feedback given), then
+ * promotes the index to UNIQUE. The index also backs the userId foreign key, so
+ * MySQL only accepts the swap in a single ALTER TABLE.
+ */
+export async function makeArticleStatesUnique(executor: {
+  query: (sql: string, params?: any[]) => Promise<any>;
+}): Promise<void> {
+  await executor.query(`
+    UPDATE \`user_article_state\` kept
+    JOIN (
+      SELECT MIN(\`id\`) AS keptId,
+        MAX(\`isRead\`) AS isRead,
+        MAX(\`isSaved\`) AS isSaved,
+        SUBSTRING_INDEX(GROUP_CONCAT(\`feedback\` ORDER BY \`updatedAt\` DESC), ',', 1) AS feedback,
+        MAX(\`updatedAt\`) AS updatedAt
+      FROM \`user_article_state\`
+      WHERE \`userId\` IS NOT NULL AND \`articleId\` IS NOT NULL
+      GROUP BY \`userId\`, \`articleId\`
+      HAVING COUNT(*) > 1
+    ) merged ON merged.keptId = kept.\`id\`
+    SET kept.\`isRead\` = merged.isRead,
+      kept.\`isSaved\` = merged.isSaved,
+      kept.\`feedback\` = merged.feedback,
+      kept.\`updatedAt\` = merged.updatedAt
+  `);
+  await executor.query(`
+    DELETE extra FROM \`user_article_state\` extra
+    JOIN \`user_article_state\` kept
+      ON kept.\`userId\` = extra.\`userId\`
+      AND kept.\`articleId\` = extra.\`articleId\`
+      AND kept.\`id\` < extra.\`id\`
+  `);
+  await executor.query(
+    `ALTER TABLE \`user_article_state\` DROP INDEX \`IDX_6045ce17768e8095ae67c6fb27\`, ADD UNIQUE INDEX \`IDX_6045ce17768e8095ae67c6fb27\` (\`userId\`, \`articleId\`)`,
+  );
+}
+
+/**
  * Pre-synchronize hook for development databases:
  * Runs before TypeORM synchronize runs its schema diff, preventing ER_DUP_ENTRY
- * crashes when @Unique(['user', 'source']) is synchronized.
+ * crashes when @Unique(['user', 'source']) is synchronized, and swapping the
+ * (user, article) index that synchronize cannot drop on its own.
  */
-export async function deduplicateSubscriptionsPreSync(dbConfig: {
+export async function deduplicatePreSync(dbConfig: {
   host: string;
   port: number;
   user: string;
@@ -121,6 +161,13 @@ export async function deduplicateSubscriptionsPreSync(dbConfig: {
       database: dbConfig.database,
     });
 
+    const executor = {
+      query: async (sql: string, params?: any[]) => {
+        const [res]: any = await connection!.query(sql, params);
+        return res;
+      },
+    };
+
     const [tableRows]: any = await connection.query(
       `SELECT COUNT(*) as count
        FROM information_schema.tables
@@ -129,12 +176,18 @@ export async function deduplicateSubscriptionsPreSync(dbConfig: {
     );
 
     if (tableRows && tableRows[0]?.count > 0) {
-      await deduplicateSubscriptions({
-        query: async (sql, params) => {
-          const [res]: any = await connection!.query(sql, params);
-          return res;
-        },
-      });
+      await deduplicateSubscriptions(executor);
+    }
+
+    const staleIndex: unknown[] = await executor.query(
+      `SELECT 1
+       FROM information_schema.statistics
+       WHERE table_schema = ? AND table_name = 'user_article_state'
+         AND index_name = 'IDX_6045ce17768e8095ae67c6fb27' AND non_unique = 1`,
+      [dbConfig.database],
+    );
+    if (staleIndex.length > 0) {
+      await makeArticleStatesUnique(executor);
     }
   } catch {
     // If the DB doesn't exist yet or is unreachable, allow TypeORM to handle its own connection lifecycle
