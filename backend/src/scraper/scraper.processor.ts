@@ -15,6 +15,7 @@ import {
 import { decryptSecret } from '../common/crypto/secret-box';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
 import { Article } from '../feeds/entities/article.entity';
+import { DeletedArticle } from '../feeds/entities/deleted-article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
 import { Webhook } from '../webhooks/entities/webhook.entity';
@@ -1335,6 +1336,23 @@ export class ScraperProcessor
     const existingUrls = new Set(
       existingArticles.map((a) => a.url.toLowerCase()),
     );
+
+    // Read after the articles: retention moves a row from one table to the other
+    // in one transaction, so in this order a URL is always found in one of them.
+    const deletedArticles =
+      links.length > 0
+        ? await findOptionalRepository<DeletedArticle>(
+            this.dataSource,
+            'DeletedArticle',
+            'deleted_article',
+          )?.find({
+            where: { url: In(links), source: { id: source.id } },
+            select: { url: true },
+          })
+        : [];
+    for (const deleted of deletedArticles ?? []) {
+      existingUrls.add(deleted.url.toLowerCase());
+    }
 
     if (includePreviousDigests) {
       try {

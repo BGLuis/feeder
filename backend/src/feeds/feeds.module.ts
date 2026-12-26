@@ -7,6 +7,7 @@ import { FeedsScheduler } from './feeds.scheduler';
 import { Source } from './entities/source.entity';
 import { Subscription } from './entities/subscription.entity';
 import { Article } from './entities/article.entity';
+import { DeletedArticle } from './entities/deleted-article.entity';
 import { UserArticleState } from './entities/user-article-state.entity';
 import { CustomFeed } from './entities/custom-feed.entity';
 import { Notification } from './entities/notification.entity';
@@ -18,6 +19,7 @@ import { AuthModule } from '../auth/auth.module';
       Source,
       Subscription,
       Article,
+      DeletedArticle,
       UserArticleState,
       CustomFeed,
       Notification,

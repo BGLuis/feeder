@@ -2,6 +2,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
+  CreateDateColumn,
   Index,
   ManyToOne,
   OneToMany,
@@ -82,6 +83,10 @@ export class Article {
   @Index()
   @Column({ type: 'datetime', nullable: true })
   publishedAt: Date;
+
+  // Null on articles stored before this column existed.
+  @CreateDateColumn({ nullable: true })
+  createdAt: Date | null;
 
   @OneToMany(() => UserArticleState, (state) => state.article)
   userStates: Relation<UserArticleState>[];
