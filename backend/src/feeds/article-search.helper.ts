@@ -27,16 +27,22 @@ const STOPWORDS = new Set([
 // InnoDB has no Portuguese or Spanish stopwords, but these are in most articles
 // in those languages: they would match nearly every row, slowly. Left out are
 // words that people also search for: "como", "con", "dos", "foi", "são".
+// The index ignores accents but this list must not: each spelling is listed, so
+// that "Pará", "pôr" and "uña" stay searchable.
 const PT_ES_FUNCTION_WORDS = new Set([
   'del',
   'las',
   'los',
   'mais',
+  'mas',
   'más',
+  'nao',
   'não',
   'para',
   'por',
   'que',
+  'quê',
+  'qué',
   'uma',
   'una',
 ]);

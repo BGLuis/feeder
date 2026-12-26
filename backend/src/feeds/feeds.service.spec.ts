@@ -546,6 +546,21 @@ describe('FeedsService', () => {
         'inflação cai',
       ],
       [
+        'the meaningful words of an accented Spanish question',
+        'por qué sube la inflación',
+        'sube inflación',
+      ],
+      [
+        'the meaningful words of Portuguese typed without accents',
+        'nao sobe mas cai, por quê',
+        'sobe cai',
+      ],
+      [
+        'words that differ from a function word only by an accent',
+        'Pará pôr uña',
+        'Pará pôr uña',
+      ],
+      [
         'the meaningful words of a Spanish phrase',
         'Una guía para las elecciones',
         'guía elecciones',
