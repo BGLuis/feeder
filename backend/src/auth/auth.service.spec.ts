@@ -37,7 +37,12 @@ jest.mock('@simplewebauthn/server', () => ({
 
 describe('AuthService', () => {
   let service: AuthService;
-  let userRepository: { findOne: jest.Mock; save: jest.Mock };
+  let userRepository: {
+    findOne: jest.Mock;
+    save: jest.Mock;
+    update: jest.Mock;
+    manager: { transaction: jest.Mock };
+  };
   let credentialRepository: {
     find: jest.Mock;
     findOne: jest.Mock;
@@ -47,7 +52,12 @@ describe('AuthService', () => {
   let jwtService: { sign: jest.Mock };
 
   beforeEach(async () => {
-    userRepository = { findOne: jest.fn(), save: jest.fn() };
+    userRepository = {
+      findOne: jest.fn(),
+      save: jest.fn(),
+      update: jest.fn(),
+      manager: { transaction: jest.fn() },
+    };
     credentialRepository = {
       find: jest.fn(),
       findOne: jest.fn(),
@@ -611,12 +621,16 @@ describe('AuthService', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('updates name and email, saves and returns access_token', async () => {
-      const user = { id: 'u-1', name: 'Old', email: 'old@example.com' };
+    it('updates only name and email and returns access_token', async () => {
+      const user = {
+        id: 'u-1',
+        name: 'Old',
+        email: 'old@example.com',
+        password: 'stale-hash',
+      };
       userRepository.findOne
         .mockResolvedValueOnce(user)
         .mockResolvedValueOnce(null); // email not taken
-      userRepository.save.mockResolvedValueOnce(user);
 
       const result = await service.updateProfile(
         'u-1',
@@ -624,11 +638,170 @@ describe('AuthService', () => {
         'new@example.com',
       );
 
-      expect(user.name).toBe('New');
-      expect(user.email).toBe('new@example.com');
-      expect(userRepository.save).toHaveBeenCalledWith(user);
+      // Only the profile columns: the loaded hash may be out of date by now.
+      expect(userRepository.update).toHaveBeenCalledWith('u-1', {
+        name: 'New',
+        email: 'new@example.com',
+      });
+      expect(userRepository.save).not.toHaveBeenCalled();
       expect(result.message).toBe('Profile updated successfully');
       expect(result.access_token).toBe('token');
+    });
+  });
+
+  describe('getProfile', () => {
+    it('tells whether the account has a password without exposing the hash', async () => {
+      const account = {
+        id: 'u-1',
+        email: 'a@b.com',
+        name: 'A',
+        role: 'user',
+        createdAt: new Date('2026-01-01'),
+      };
+      userRepository.findOne
+        .mockResolvedValueOnce({ ...account, password: 'hash' })
+        .mockResolvedValueOnce({ ...account, password: null });
+
+      await expect(service.getProfile('u-1')).resolves.toEqual({
+        ...account,
+        hasPassword: true,
+      });
+      await expect(service.getProfile('u-1')).resolves.toEqual({
+        ...account,
+        hasPassword: false,
+      });
+    });
+  });
+
+  describe('changePassword', () => {
+    it('answers a wrong current password with 401 and keeps the old hash', async () => {
+      userRepository.findOne.mockResolvedValueOnce({
+        id: 'u-1',
+        password: 'old-hash',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(false);
+
+      await expect(
+        service.changePassword('u-1', 'wrong', 'new-password-1'),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(bcrypt.compare).toHaveBeenCalledWith('wrong', 'old-hash');
+      expect(userRepository.update).not.toHaveBeenCalled();
+      expect(userRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('stores the new hash when the current password matches', async () => {
+      userRepository.findOne.mockResolvedValueOnce({
+        id: 'u-1',
+        password: 'old-hash',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(true);
+      (bcrypt.hash as jest.Mock).mockResolvedValueOnce('new-hash');
+
+      await service.changePassword('u-1', 'right', 'new-password-1');
+
+      expect(bcrypt.hash).toHaveBeenCalledWith('new-password-1', 12);
+      expect(userRepository.update).toHaveBeenCalledWith('u-1', {
+        password: 'new-hash',
+      });
+    });
+
+    it('does not let a session alone set a password on a passkey-only account', async () => {
+      userRepository.findOne.mockResolvedValueOnce({
+        id: 'u-1',
+        password: null,
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+      await expect(
+        service.changePassword('u-1', 'anything', 'new-password-1'),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(userRepository.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('deleteAccount', () => {
+    const encodeClientData = (challenge: string) =>
+      Buffer.from(JSON.stringify({ challenge })).toString('base64url');
+    const assertion = (id: string) => ({
+      id,
+      response: { clientDataJSON: encodeClientData('challenge-abc') },
+    });
+    const passkeyUser = {
+      id: 'u-1',
+      email: 'a@b.com',
+      password: null,
+      credentials: [
+        {
+          credentialID: 'own-cred',
+          credentialPublicKey: Buffer.from([1, 2]),
+          counter: 0,
+        },
+      ],
+    };
+
+    it('keeps the account when the password is wrong', async () => {
+      userRepository.findOne.mockResolvedValueOnce({
+        id: 'u-1',
+        password: 'hash',
+      });
+      (bcrypt.compare as jest.Mock).mockResolvedValueOnce(false);
+
+      await expect(
+        service.deleteAccount('u-1', { password: 'wrong' }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(userRepository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['password account', { id: 'u-1', password: 'hash' }],
+      ['passkey-only account', passkeyUser],
+    ])('refuses a %s without re-authentication', async (_name, user) => {
+      userRepository.findOne.mockResolvedValueOnce(user);
+
+      await expect(service.deleteAccount('u-1', {})).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(userRepository.manager.transaction).not.toHaveBeenCalled();
+    });
+
+    it('deletes a passkey-only account after an assertion of its own passkey', async () => {
+      userRepository.findOne.mockResolvedValue(passkeyUser);
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: 'a@b.com' }));
+      (verifyAuthenticationResponse as jest.Mock).mockResolvedValueOnce({
+        verified: true,
+        authenticationInfo: { newCounter: 1 },
+      });
+
+      await service.deleteAccount('u-1', {
+        clientResponse: assertion('own-cred'),
+      });
+
+      expect(userRepository.manager.transaction).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it("refuses another user's valid passkey", async () => {
+      userRepository.findOne.mockResolvedValue(passkeyUser);
+      redisMock.get.mockResolvedValueOnce(JSON.stringify({ email: null }));
+      credentialRepository.findOne.mockResolvedValue({
+        credentialID: 'other-cred',
+        credentialPublicKey: Buffer.from([3]),
+        counter: 0,
+        user: { id: 'u-2', email: 'other@b.com' },
+      });
+      (verifyAuthenticationResponse as jest.Mock).mockResolvedValue({
+        verified: true,
+        authenticationInfo: { newCounter: 1 },
+      });
+
+      await expect(
+        service.deleteAccount('u-1', {
+          clientResponse: assertion('other-cred'),
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+      expect(userRepository.manager.transaction).not.toHaveBeenCalled();
     });
   });
 });

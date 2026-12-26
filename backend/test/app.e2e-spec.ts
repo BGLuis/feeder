@@ -65,6 +65,10 @@ describe('AppController (e2e)', () => {
     setupApp(app);
     await app.init();
     jwtService = app.get(JwtService);
+    // The token's user is loaded on every request, and there is no database here.
+    jest
+      .spyOn(app.get(getRepositoryToken(User)), 'findOne')
+      .mockResolvedValue({ id: 'test-user-id', email: 'test@example.com' });
   });
 
   it('/ (GET)', () => {
