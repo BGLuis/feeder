@@ -23,15 +23,12 @@ export function removeElements(
   replacement = '',
 ): string {
   const openTag = new RegExp(`<(${[...names].join('|')})\\b[^>]*>`, 'gi');
-  const lastTagEnd = html.lastIndexOf('>') + 1;
+  const closedPart = html.slice(0, html.lastIndexOf('>') + 1);
   const neverClosed = new Set<string>();
   const kept: string[] = [];
   let from = 0;
   let match: RegExpExecArray | null;
-  while (
-    openTag.lastIndex < lastTagEnd &&
-    (match = openTag.exec(html)) !== null
-  ) {
+  while ((match = openTag.exec(closedPart)) !== null) {
     const name = match[1].toLowerCase();
     if (neverClosed.has(name)) continue;
     const closeTag = new RegExp(`</${name}>`, 'gi');

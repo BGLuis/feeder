@@ -1,4 +1,4 @@
-import { readSocialImage, stripTags } from './tags';
+import { removeElements, readSocialImage, stripTags } from './tags';
 
 const LINEAR_MS = 1_000;
 const elapsed = (run: () => unknown) => {
@@ -23,6 +23,29 @@ describe('stripTags', () => {
   it('stays linear when tags are never closed', () => {
     const html = '<'.repeat(5 * 1024 * 1024);
     expect(elapsed(() => stripTags(html))).toBeLessThan(LINEAR_MS);
+  });
+});
+
+describe('removeElements', () => {
+  it.each([
+    ['a<svg><b>x</b></svg>b<STYLE a="1">y</STYLE>c', 'a|b|c'],
+    ['a<svg>b<style>c</style>d', 'a<svg>b|d'],
+    ['a<styled>b</styled>', 'a<styled>b</styled>'],
+  ])('%j -> %j', (html, text) => {
+    expect(removeElements(html, ['svg', 'style'], '|')).toBe(text);
+  });
+
+  it.each([
+    ['', '<svg ', ''],
+    ['<p>text</p>', '<svg ', ''],
+    ['<p>text</p>', '<svg <style ', '>'],
+    ['', '<svg>', ''],
+    ['', '<svg></style>', ''],
+  ])('stays linear with %j, then %j repeated, then %j', (start, part, end) => {
+    const html = start + part.repeat((256 * 1024) / part.length) + end;
+    expect(elapsed(() => removeElements(html, ['svg', 'style']))).toBeLessThan(
+      LINEAR_MS,
+    );
   });
 });
 

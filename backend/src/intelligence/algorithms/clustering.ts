@@ -5,6 +5,7 @@ import {
   cosineSimilarity,
   stripHtml,
   tokenizeWords,
+  vectorNorm,
 } from './text-utils';
 
 export interface ClusterCandidate {
@@ -269,9 +270,10 @@ export function deriveTopicLabel(articles: { title: string }[]): string {
   // Pick the title with highest similarity to the centroid title vector
   let bestTitle = articles[0].title;
   let bestScore = -1;
+  const centroidNorm = vectorNorm(avgVec);
   for (let i = 0; i < articles.length; i++) {
     const vec = computeTfIdfVector(tokenLists[i], idf);
-    const score = cosineSimilarity(vec, avgVec);
+    const score = cosineSimilarity(vec, avgVec, centroidNorm);
     if (score > bestScore) {
       bestScore = score;
       bestTitle = articles[i].title;

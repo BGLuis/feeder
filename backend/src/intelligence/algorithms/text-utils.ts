@@ -521,22 +521,23 @@ export function computeTfIdfVector(
   return vec;
 }
 
+export function vectorNorm(vec: Map<string, number>): number {
+  let sum = 0;
+  for (const value of vec.values()) {
+    sum += value * value;
+  }
+  return Math.sqrt(sum);
+}
+
 export function cosineSimilarity(
   vecA: Map<string, number>,
   vecB: Map<string, number>,
+  normB = vectorNorm(vecB),
 ): number {
   if (vecA.size === 0 || vecB.size === 0) return 0;
 
   let dot = 0;
-  let normA = 0;
-  let normB = 0;
-
-  for (const valA of vecA.values()) {
-    normA += valA * valA;
-  }
-  for (const valB of vecB.values()) {
-    normB += valB * valB;
-  }
+  const normA = vectorNorm(vecA);
   if (normA === 0 || normB === 0) return 0;
 
   // Iterate over smaller map for dot product
@@ -549,5 +550,5 @@ export function cosineSimilarity(
     }
   }
 
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+  return dot / (normA * normB);
 }

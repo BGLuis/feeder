@@ -173,6 +173,15 @@ describe('Clustering & SimHash Algorithm', () => {
       expect(label.length).toBeGreaterThan(5);
     });
 
+    it('labels a large cluster of unrelated titles in linear time', () => {
+      const articles = Array.from({ length: 10_000 }, (_, i) => ({
+        title: Array.from({ length: 10 }, (_, j) => `w${i * 10 + j}`).join(' '),
+      }));
+      const start = performance.now();
+      deriveTopicLabel(articles);
+      expect(performance.now() - start).toBeLessThan(1_000);
+    });
+
     it('prefers the earliest article when lengths tie, and reads each content once', () => {
       let reads = 0;
       const articles = Array.from({ length: 50 }, (_, i) => ({
