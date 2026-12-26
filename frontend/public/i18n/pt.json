@@ -359,6 +359,15 @@
     "LOGS_TITLE": "Logs e Filas do Sistema",
     "LOGS_SUBTITLE": "Fluxo de eventos operacionais recentes",
     "REFRESH_LOGS": "Atualizar Logs",
-    "NO_LOGS": "Nenhum registro recente."
+    "NO_LOGS": "Nenhum registro recente.",
+    "FAILING_TITLE": "Fontes com falha",
+    "FAILING_DESC": "Fontes cuja última coleta falhou, limitadas às 50 falhas mais recentes. Elas saem da lista após uma coleta bem-sucedida.",
+    "FAILING_EMPTY": "Nenhuma fonte com falha no momento.",
+    "FAILING_LOAD_ERROR": "Falha ao carregar as fontes com falha",
+    "FAILING_PRIVATE": "Fonte privada",
+    "FAILING_PRIVATE_HINT": "Nome, endereço e erro são visíveis apenas para o dono.",
+    "FAILING_SUBSCRIBERS": "Inscritos: {{count}}",
+    "FAILING_LAST_ERROR": "Último erro: {{time}}",
+    "FAILING_MISSES": "Coletas seguidas sem artigos novos: {{count}}"
   }
 }

@@ -359,6 +359,15 @@
     "LOGS_TITLE": "Registros y Colas del Sistema",
     "LOGS_SUBTITLE": "Flujo de eventos operativos recientes",
     "REFRESH_LOGS": "Actualizar Registros",
-    "NO_LOGS": "No hay registros recientes."
+    "NO_LOGS": "No hay registros recientes.",
+    "FAILING_TITLE": "Fuentes con errores",
+    "FAILING_DESC": "Fuentes cuya última búsqueda falló, limitadas a los 50 fallos más recientes. Salen de la lista tras una búsqueda exitosa.",
+    "FAILING_EMPTY": "Ninguna fuente con errores en este momento.",
+    "FAILING_LOAD_ERROR": "Error al cargar las fuentes con errores",
+    "FAILING_PRIVATE": "Fuente privada",
+    "FAILING_PRIVATE_HINT": "El nombre, la dirección y el error solo son visibles para su dueño.",
+    "FAILING_SUBSCRIBERS": "Suscriptores: {{count}}",
+    "FAILING_LAST_ERROR": "Último error: {{time}}",
+    "FAILING_MISSES": "Búsquedas seguidas sin artículos nuevos: {{count}}"
   }
 }

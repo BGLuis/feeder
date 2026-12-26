@@ -4,7 +4,9 @@ import { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
+import Redis from 'ioredis';
 import { DataSource } from 'typeorm';
+import { AdminService } from '../src/admin/admin.service';
 import { Article } from '../src/feeds/entities/article.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
@@ -285,6 +287,123 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
         await expect(
           ds.getRepository(Source).findOneByOrFail({ id: 'src-rss' }),
         ).resolves.toMatchObject({ etag: 'W/"v2"', consecutiveMisses: 0 });
+      });
+    });
+
+    describe('admin failing sources', () => {
+      const adminService = () =>
+        new AdminService(
+          ds,
+          ds.getRepository(Source),
+          ds.getRepository(Article),
+          {} as Redis,
+          {} as Queue,
+          {} as Queue,
+        );
+
+      it('lists only failing sources, latest error first, with their subscriber count', async () => {
+        await addSubscribedSource('src-old', 'https://old.example', null);
+        await addSubscribedSource('src-ok', 'https://ok.example', null);
+        await ds.query(
+          'INSERT INTO `source` (id, url, name) VALUES (?, ?, ?)',
+          ['src-new', 'https://new.example', 'src-new'],
+        );
+        await ds.query(
+          "UPDATE `source` SET lastError = 'boom', lastErrorAt = ?, consecutiveMisses = 2 WHERE id = ?",
+          ['2026-01-01 10:00:00', 'src-old'],
+        );
+        await ds.query(
+          "UPDATE `source` SET lastError = 'bang', lastErrorAt = ? WHERE id = ?",
+          ['2026-01-02 10:00:00', 'src-new'],
+        );
+
+        const failing = await adminService().getFailingSources();
+
+        expect(failing.map((s) => [s.id, s.subscriberCount])).toEqual([
+          ['src-new', 0],
+          ['src-old', 1],
+        ]);
+        expect(failing[1]).toMatchObject({
+          url: 'https://old.example',
+          type: 'RSS',
+          lastError: 'boom',
+          lastErrorAt: new Date('2026-01-01T10:00:00Z'),
+          consecutiveMisses: 2,
+        });
+      });
+
+      it('withholds the details of a private source', async () => {
+        const url = 'https://private.example/rss?token=s3cret';
+        await ds.getRepository(Source).save({
+          id: 'src-private',
+          name: 'My bank',
+          url,
+          isPrivate: true,
+          selectors: { script: 'private-script' },
+          apiConfig: { headers: 'private-headers' },
+          lastError: `Feed ${url} responded 401`,
+          lastErrorAt: new Date('2026-01-01T10:00:00Z'),
+        });
+
+        const failing = await adminService().getFailingSources();
+
+        expect(failing).toEqual([
+          expect.objectContaining({
+            id: 'src-private',
+            isPrivate: true,
+            name: null,
+            url: null,
+            lastError: null,
+          }),
+        ]);
+        expect(JSON.stringify(failing)).not.toMatch(
+          /s3cret|My bank|selectors|apiConfig|private-script|private-headers/,
+        );
+      });
+
+      it('a source leaves the list once a fetch succeeds', async () => {
+        let status = 500;
+        const server = createServer((_req, res) => {
+          res.statusCode = status;
+          res.setHeader('content-type', 'application/rss+xml');
+          res.end(
+            '<?xml version="1.0"?><rss version="2.0"><channel><title>e2e</title></channel></rss>',
+          );
+        });
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        try {
+          const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/feed`;
+          await addSubscribedSource('src-flaky', url, null);
+          const processor = new ScraperProcessor(
+            ds.getRepository(Article),
+            ds.getRepository(Source),
+            ds.getRepository(Subscription),
+            ds.getRepository(Webhook),
+            { add: async () => undefined } as unknown as Queue,
+            {
+              get: (key: string) =>
+                key === 'SSRF_ALLOWED_HOSTS' ? '127.0.0.1' : undefined,
+            } as unknown as ConfigService,
+          );
+          const job = {
+            id: 'flaky',
+            data: { sourceId: 'src-flaky', url },
+            attemptsMade: 0,
+            opts: { attempts: 1 },
+          } as never;
+
+          await expect(processor.process(job)).rejects.toThrow('500');
+          const failing = await adminService().getFailingSources();
+          expect(failing.map((s) => s.id)).toEqual(['src-flaky']);
+
+          status = 200;
+          await processor.process(job);
+          await expect(adminService().getFailingSources()).resolves.toEqual([]);
+        } finally {
+          await new Promise((resolve) => server.close(resolve));
+        }
       });
     });
   });
