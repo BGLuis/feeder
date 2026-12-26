@@ -35,7 +35,6 @@
     "SEARCH": "Buscar...",
     "REFRESH": "Actualizar",
     "SYNC_NOW": "Sincronizar ahora",
-    "HEALTHY": "Saludable",
     "ERROR": "Error",
     "RETRY": "Reintentar",
     "ERROR_LOADING_FEEDS": "Error al cargar fuentes",
@@ -173,7 +172,10 @@
     "SYNCED_AGO": "Sincronizado {{time}}",
     "FETCH_FAILED": "Error de captura",
     "NEXT_FETCH": "Próxima búsqueda",
-    "CONSECUTIVE_MISSES": "{{count}} fallos consecutivos"
+    "WAITING": "En espera",
+    "NEXT_RETRY": "Próximo intento",
+    "FAILED_AT": "Falló {{time}}",
+    "HIDDEN_CONFIG_HINT": "Esta fuente es compartida, por eso su configuración de extracción está oculta. Para cambiar la URL o el modo de entrega, agrega la fuente de nuevo como privada, con tu propia configuración."
   },
   "DASHBOARD": {
     "TITLE": "Visión General",

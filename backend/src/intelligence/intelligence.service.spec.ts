@@ -176,7 +176,13 @@ describe('IntelligenceService', () => {
             id: 'a2',
             title: 'Verge article',
             content: 'Verge coverage',
-            source: { id: 's2', name: 'The Verge', isPrivate: false },
+            source: {
+              id: 's2',
+              name: 'The Verge',
+              isPrivate: false,
+              selectors: { script: 'secretScript' },
+              apiConfig: { body: 'secretBody' },
+            },
           },
           {
             id: 'a3-priv',
@@ -192,6 +198,8 @@ describe('IntelligenceService', () => {
       expect(result.articles).toHaveLength(2);
       expect(result.articles.map((a) => a.id)).toEqual(['a1-dup', 'a2']);
       expect(result.sourceNames).toEqual(['TechCrunch', 'The Verge']);
+      expect(result.articles[1].source.name).toBe('The Verge');
+      expect(JSON.stringify(result)).not.toMatch(/selectors|apiConfig|secret/);
     });
   });
 

@@ -39,6 +39,11 @@ import {
 } from './dto/feeds.dto';
 import { runTestSource, TestSourceResult } from './source-preview.helper';
 import { FaviconAsset, fetchSiteFavicon } from './favicon.helper';
+import {
+  hasHiddenConfig,
+  toSourceResponse,
+  toSubscriptionResponse,
+} from './source-response.helper';
 
 @Injectable()
 export class FeedsService {
@@ -125,14 +130,15 @@ export class FeedsService {
 
     await this.enqueueFetch(source, encryptedState);
 
-    return saved;
+    return toSubscriptionResponse(saved);
   }
 
   async findAll(userId: string) {
-    return this.subscriptionRepository.find({
+    const subscriptions = await this.subscriptionRepository.find({
       where: { user: { id: userId } },
       relations: { source: true },
     });
+    return subscriptions.map(toSubscriptionResponse);
   }
 
   async getStats(userId: string) {
@@ -469,6 +475,18 @@ export class FeedsService {
       data.apiConfig !== undefined;
 
     if (sourceChanged) {
+      // The copy-on-write below would hand these settings to the user as their
+      // own private source, so they are never carried over.
+      if (
+        hasHiddenConfig(sub.source) &&
+        ((sub.source.selectors && !data.selectors) ||
+          (sub.source.apiConfig && !data.apiConfig))
+      ) {
+        throw new BadRequestException(
+          'This shared source has extraction settings you cannot see. To change its URL or delivery mode, subscribe again as private with your own settings.',
+        );
+      }
+
       const nextUrl = data.url ?? sub.source.url;
       const nextSelectors =
         data.selectors === undefined ? sub.source.selectors : data.selectors;
@@ -524,7 +542,7 @@ export class FeedsService {
       }
     }
 
-    return this.subscriptionRepository.save(sub);
+    return toSubscriptionResponse(await this.subscriptionRepository.save(sub));
   }
 
   async refreshSubscription(userId: string, subscriptionId: string) {
@@ -880,7 +898,7 @@ export class FeedsService {
     const state = article.userStates?.[0];
     return {
       id: article.id,
-      source: article.source,
+      source: toSourceResponse(article.source),
       kind: article.kind,
       title: article.title,
       url: article.url,

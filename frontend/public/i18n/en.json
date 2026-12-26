@@ -35,7 +35,6 @@
     "SEARCH": "Search...",
     "REFRESH": "Refresh",
     "SYNC_NOW": "Sync now",
-    "HEALTHY": "Healthy",
     "ERROR": "Error",
     "RETRY": "Retry",
     "ERROR_LOADING_FEEDS": "Error loading sources",
@@ -173,7 +172,10 @@
     "SYNCED_AGO": "Synced {{time}}",
     "FETCH_FAILED": "Fetch failed",
     "NEXT_FETCH": "Next fetch",
-    "CONSECUTIVE_MISSES": "{{count}} consecutive misses"
+    "WAITING": "Waiting",
+    "NEXT_RETRY": "Next retry",
+    "FAILED_AT": "Failed {{time}}",
+    "HIDDEN_CONFIG_HINT": "This source is shared, so its extraction settings are hidden. To change its URL or delivery mode, add the source again as private with your own settings."
   },
   "DASHBOARD": {
     "TITLE": "Overview",
