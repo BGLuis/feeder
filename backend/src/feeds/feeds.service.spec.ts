@@ -33,6 +33,7 @@ describe('FeedsService', () => {
       save: jest
         .fn()
         .mockImplementation((s) => Promise.resolve({ id: 's-new', ...s })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     subscriptionRepository = {

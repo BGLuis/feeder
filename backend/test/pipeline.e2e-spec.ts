@@ -9,6 +9,7 @@ import { Article } from '../src/feeds/entities/article.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
 import { FeedsScheduler } from '../src/feeds/feeds.scheduler';
+import { FeedsService } from '../src/feeds/feeds.service';
 import { ScraperProcessor } from '../src/scraper/scraper.processor';
 import { Webhook } from '../src/webhooks/entities/webhook.entity';
 
@@ -132,6 +133,52 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
       await scheduler.scheduleFeeds();
 
       expect(enqueued).toEqual(['src-never', 'src-oldest', 'src-recent']);
+    });
+
+    it('an edited source does not keep the validators a job in flight stored for its old URL', async () => {
+      const oldUrl = 'https://a.example/old';
+      await addSubscribedSource('src-own', oldUrl, null);
+      await ds.query('UPDATE `source` SET isPrivate = 1');
+      const [{ id: subscriptionId }]: { id: string }[] = await ds.query(
+        'SELECT id FROM `subscription`',
+      );
+      // The job commits between the SELECT and the UPDATE of save().
+      const jobInFlight = {
+        listenTo: () => Source,
+        beforeUpdate: async () => {
+          await ds.query(
+            'UPDATE `source` SET etag = ? WHERE id = ? AND url = ?',
+            ['"old"', 'src-own', oldUrl],
+          );
+        },
+      };
+      ds.subscribers.push(jobInFlight);
+      const unused = undefined as never;
+      const service = new FeedsService(
+        ds.getRepository(Source),
+        ds.getRepository(Subscription),
+        unused,
+        unused,
+        unused,
+        unused,
+        unused,
+      );
+
+      try {
+        await service.updateSubscription(userId, subscriptionId, {
+          url: 'https://b.example/new',
+        });
+      } finally {
+        ds.subscribers.splice(ds.subscribers.indexOf(jobInFlight), 1);
+      }
+
+      await expect(
+        ds.getRepository(Source).findOneByOrFail({ id: 'src-own' }),
+      ).resolves.toMatchObject({
+        url: 'https://b.example/new',
+        etag: null,
+        lastModified: null,
+      });
     });
 
     describe('RSS ingestion', () => {
