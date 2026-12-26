@@ -481,7 +481,6 @@ export class ArticleCardComponent {
   }
 
   onOpen(_e: MouseEvent) {
-    this.markRead.emit(this.article());
     this.openLink.emit(this.article());
   }
 }

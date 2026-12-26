@@ -85,6 +85,31 @@ describe('FeedsService', () => {
     await p3;
   });
 
+  it('refreshes the stats once after a burst of read/saved changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const changes = [
+        service.markRead('a1', true),
+        service.toggleSaved('a2', true),
+        service.markAllRead({ tag: 'tech', before: '2026-01-02T00:00:00.000Z' }),
+      ];
+      httpTesting.expectOne('/api/feeds/articles/a1/read').flush({});
+      httpTesting.expectOne('/api/feeds/articles/a2/save').flush({});
+      const markAll = httpTesting.expectOne('/api/feeds/articles/mark-read');
+      expect(markAll.request.body).toEqual({ tag: 'tech', before: '2026-01-02T00:00:00.000Z' });
+      markAll.flush({ success: true });
+      await Promise.all(changes);
+
+      httpTesting.expectNone('/api/feeds/stats');
+      await vi.advanceTimersByTimeAsync(500);
+      httpTesting.expectOne('/api/feeds/stats').flush({ unreadCount: 7 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service.stats()?.unreadCount).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should support testSource and custom feeds CRUD + notifications', async () => {
     const testPromise = service.testSource({ url: 'https://example.com/feed.xml', type: 'RSS' });
     const reqTest = httpTesting.expectOne('/api/feeds/test-source');

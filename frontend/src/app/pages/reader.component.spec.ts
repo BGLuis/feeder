@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { signal } from '@angular/core';
 import { ReaderComponent } from './reader.component';
 import { provideRouter } from '@angular/router';
 import { provideTranslateService, TranslateService } from '@ngx-translate/core';
@@ -11,6 +12,8 @@ describe('ReaderComponent', () => {
   let fixture: ComponentFixture<ReaderComponent>;
   let feedsServiceSpy: any;
   let toastSpy: any;
+  let stored: Record<string, string>;
+  let observeSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     window.matchMedia = (() => ({
@@ -19,17 +22,23 @@ describe('ReaderComponent', () => {
       removeEventListener: () => undefined,
     })) as unknown as typeof window.matchMedia;
 
+    observeSpy = vi.fn();
     class MockIntersectionObserver {
-      observe() {}
+      observe = observeSpy;
       unobserve() {}
       disconnect() {}
     }
     vi.stubGlobal('IntersectionObserver', MockIntersectionObserver);
 
+    stored = {};
     vi.stubGlobal('localStorage', {
-      getItem: () => null,
-      setItem: () => undefined,
-      removeItem: () => undefined,
+      getItem: (key: string) => stored[key] ?? null,
+      setItem: (key: string, value: string) => {
+        stored[key] = value;
+      },
+      removeItem: (key: string) => {
+        delete stored[key];
+      },
       clear: () => undefined,
     });
 
@@ -38,6 +47,9 @@ describe('ReaderComponent', () => {
       markRead: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: true, isSaved: false, feedback: null }),
       toggleSaved: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: false, isSaved: true, feedback: null }),
       sendFeedback: vi.fn().mockResolvedValue({ articleId: 'art-1', isRead: false, isSaved: false, feedback: 'RELEVANT' }),
+      stats: signal(null),
+      importArticleStates: vi.fn().mockResolvedValue({ success: true }),
+      markAllRead: vi.fn().mockResolvedValue({ success: true }),
       getArticles: vi.fn().mockResolvedValue({
         data: [
           {
@@ -225,5 +237,247 @@ describe('ReaderComponent', () => {
     expect(fixture.nativeElement.querySelector('app-digest-batch-card')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('app-update-notice-card')).toBeTruthy();
     expect(text).toContain('Notice only · no items parsed');
+  });
+
+  const settle = async () => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  };
+
+  describe('flags left in localStorage by older versions', () => {
+    const readId = '6f1f7a3e-8a44-4a0e-9a53-0d6f7f1f2a10';
+    const savedId = '6f1f7a3e-8a44-4a0e-9a53-0d6f7f1f2a11';
+
+    it('are sent once, before the first articles are requested, and then removed', async () => {
+      stored['feeder_read_articles'] = JSON.stringify([readId]);
+      stored['feeder_saved_articles'] = JSON.stringify([savedId]);
+
+      await settle();
+
+      expect(feedsServiceSpy.importArticleStates).toHaveBeenCalledExactlyOnceWith([readId], [savedId]);
+      expect(stored).toEqual({});
+      expect(feedsServiceSpy.importArticleStates.mock.invocationCallOrder[0]).toBeLessThan(
+        feedsServiceSpy.getArticles.mock.invocationCallOrder[0],
+      );
+
+      TestBed.createComponent(ReaderComponent).detectChanges();
+      expect(feedsServiceSpy.importArticleStates).toHaveBeenCalledTimes(1);
+    });
+
+    it('stay for the next load when the upload fails, and the articles still load', async () => {
+      stored['feeder_read_articles'] = JSON.stringify([readId]);
+      feedsServiceSpy.importArticleStates.mockRejectedValue(new Error('offline'));
+
+      await settle();
+
+      await vi.waitFor(() => expect(component.articles().length).toBe(1));
+      expect(stored['feeder_read_articles']).toBe(JSON.stringify([readId]));
+    });
+
+    it('drops what the API would reject instead of failing on every load', async () => {
+      stored['feeder_read_articles'] = JSON.stringify(['art-1', 7, null, readId]);
+      stored['feeder_saved_articles'] = '{corrupt';
+
+      await settle();
+
+      expect(feedsServiceSpy.importArticleStates).toHaveBeenCalledExactlyOnceWith([readId], []);
+      expect(stored).toEqual({});
+    });
+
+    it('are removed without a request when nothing in them is usable', async () => {
+      stored['feeder_read_articles'] = '{"a":1}';
+
+      await settle();
+
+      expect(feedsServiceSpy.importArticleStates).not.toHaveBeenCalled();
+      expect(stored).toEqual({});
+    });
+  });
+
+  it('shows an article as unread again after another device marked it unread', async () => {
+    const article = { id: 'art-1', title: 'A', publishedAt: new Date().toISOString() };
+    const response = (isRead: boolean) => ({
+      data: [{ ...article, isRead, isSaved: isRead }],
+      total: 1,
+      page: 1,
+      totalPages: 1,
+    });
+    feedsServiceSpy.getArticles = vi
+      .fn()
+      .mockResolvedValueOnce(response(true))
+      .mockResolvedValueOnce(response(false));
+
+    await settle();
+    expect(component.isRead('art-1')).toBe(true);
+    expect(component.isSaved('art-1')).toBe(true);
+
+    await component.loadArticles(true);
+    expect(component.isRead('art-1')).toBe(false);
+    expect(component.isSaved('art-1')).toBe(false);
+  });
+
+  it('takes the unread counter from the server, not from the loaded page', async () => {
+    feedsServiceSpy.stats.set({ unreadCount: 137 });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('137 unread');
+  });
+
+  it('counts at least the unread articles listed when the server total is outdated', async () => {
+    feedsServiceSpy.stats.set({ unreadCount: 0 });
+    await settle();
+    expect(fixture.nativeElement.textContent).toContain('1 unread');
+  });
+
+  it('keeps an article read when a list requested before the change arrives after it', async () => {
+    await settle();
+    let confirmRead!: () => void;
+    feedsServiceSpy.markRead.mockReturnValue(new Promise<void>((resolve) => (confirmRead = resolve)));
+
+    component.markRead(component.articles()[0]);
+    await component.loadArticles(true);
+    confirmRead();
+    await settle();
+
+    expect(component.isRead('art-1')).toBe(true);
+  });
+
+  it('turning Trending on drops the tag and reloads, so the list matches the filter', async () => {
+    await settle();
+    component.selectTag('tech');
+    await settle();
+
+    component.toggleTrending();
+    await settle();
+
+    expect(component.selectedTag()).toBeNull();
+    expect(feedsServiceSpy.getArticles).toHaveBeenLastCalledWith(
+      expect.objectContaining({ tag: undefined }),
+    );
+  });
+
+  it('opening an already read article does not mark it unread', async () => {
+    feedsServiceSpy.getArticles.mockResolvedValue({
+      data: [{ id: 'art-1', title: 'A', url: 'https://example.com/1', isRead: true }],
+      total: 1,
+      page: 1,
+      totalPages: 1,
+    });
+    await settle();
+
+    const title = fixture.nativeElement.querySelector('app-article-card h2 a') as HTMLElement;
+    title.addEventListener('click', (e) => e.preventDefault());
+    title.click();
+
+    expect(component.isRead('art-1')).toBe(true);
+    expect(feedsServiceSpy.markRead).not.toHaveBeenCalled();
+  });
+
+  describe('mark all as read', () => {
+    const button = () =>
+      [...(fixture.nativeElement as HTMLElement).querySelectorAll('app-button')].find((b) =>
+        b.textContent?.includes('Mark all as read'),
+      ) as HTMLElement | undefined;
+
+    it('sends the active tag, covers every listed article and reloads', async () => {
+      const inTheFuture = new Date(Date.now() + 60_000).toISOString();
+      feedsServiceSpy.stats.set({ unreadCount: 3 });
+      feedsServiceSpy.getArticles.mockResolvedValue({
+        data: [{ id: 'art-1', title: 'A', publishedAt: inTheFuture }],
+        total: 1,
+        page: 1,
+        totalPages: 1,
+      });
+      await settle();
+      component.selectTag('tech');
+      await settle();
+      feedsServiceSpy.getArticles.mockClear();
+
+      button()!.click();
+      await settle();
+
+      expect(feedsServiceSpy.markAllRead).toHaveBeenCalledExactlyOnceWith({
+        tag: 'tech',
+        before: inTheFuture,
+      });
+      expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not offered when the list is narrowed by something the server would not apply', async () => {
+      await settle();
+      expect(button()).toBeTruthy();
+
+      component.searchQuery.set('angular');
+      fixture.detectChanges();
+      expect(button()).toBeUndefined();
+
+      component.searchQuery.set('');
+      component.setView('saved');
+      await settle();
+      expect(button()).toBeUndefined();
+    });
+
+    it('keeps the list and reports the error when the request fails', async () => {
+      feedsServiceSpy.markAllRead.mockRejectedValue(new Error('500'));
+      await settle();
+
+      await component.markAllRead();
+
+      expect(toastSpy.error).toHaveBeenCalled();
+      expect(component.loading()).toBe(false);
+      expect(component.articles().length).toBe(1);
+      expect(component.isRead('art-1')).toBe(false);
+    });
+  });
+
+  describe('scrolling the unread view', () => {
+    let unreadOnServer: string[];
+
+    beforeEach(() => {
+      unreadOnServer = Array.from({ length: 50 }, (_, i) => `art-${i}`);
+      feedsServiceSpy.markRead = vi.fn().mockImplementation(async (id: string) => {
+        unreadOnServer = unreadOnServer.filter((other) => other !== id);
+      });
+      feedsServiceSpy.getArticles = vi.fn().mockImplementation(async ({ page, limit }) => ({
+        data: unreadOnServer
+          .slice((page - 1) * limit, page * limit)
+          .map((id) => ({ id, title: id, isRead: false })),
+        total: unreadOnServer.length,
+        page,
+        totalPages: Math.ceil(unreadOnServer.length / limit),
+      }));
+      component.view.set('unread');
+    });
+
+    it('skips no article when some were read since the last page', async () => {
+      await settle();
+      for (const article of component.articles().slice(0, 5)) component.markRead(article);
+      await fixture.whenStable();
+
+      while (component.hasMore()) await component.loadArticles();
+
+      const ids = component.articles().map((a) => a.id);
+      expect(ids).toEqual(Array.from({ length: 50 }, (_, i) => `art-${i}`));
+    });
+
+    it('watches the end of the list again when a page brought few new articles', async () => {
+      await settle();
+      component.markRead(component.articles()[0]);
+      await fixture.whenStable();
+      observeSpy.mockClear();
+
+      await component.loadArticles();
+
+      expect(component.articles().length).toBe(21);
+      expect(observeSpy).toHaveBeenCalled();
+    });
+
+    it('loads the next articles once every loaded one was read', async () => {
+      await settle();
+      for (const article of component.articles()) component.markRead(article);
+      await settle();
+
+      expect(component.visibleGroups().flatMap((g) => g.items).map((a) => a.id)[0]).toBe('art-20');
+    });
   });
 });

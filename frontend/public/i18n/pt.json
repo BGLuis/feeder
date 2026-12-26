@@ -278,7 +278,10 @@
     "LOAD_MORE_ERROR": "Não foi possível carregar mais artigos",
     "CLUSTER_TITLE": "História Agrupada",
     "CLUSTER_SUBTITLE": "{{count}} artigos cobrindo este assunto",
-    "CLUSTER_ERROR": "Não foi possível carregar as fontes agrupadas"
+    "CLUSTER_ERROR": "Não foi possível carregar as fontes agrupadas",
+    "MARK_ALL_READ": "Marcar tudo como lido",
+    "MARKED_ALL_READ": "Artigos marcados como lidos",
+    "MARK_ALL_READ_ERROR": "Não foi possível marcar tudo como lido"
   },
   "WEBHOOKS": {
     "TITLE": "Configuração de Webhooks",
