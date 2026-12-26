@@ -60,7 +60,14 @@ describe('favicon.helper', () => {
     expect(safeFetchSpy).toHaveBeenCalledTimes(3);
   });
 
-  it('gives up on a page of unclosed link tags without holding the process', async () => {
+  const longHost = Array.from({ length: 170_000 }, (_, i) =>
+    String.fromCharCode(0x4e00 + (i % 20_000)),
+  ).join('');
+
+  it.each([
+    ['unclosed link tags', '<link '.repeat((512 * 1024) / 6)],
+    ['a very long host', `<link rel="icon" href="https://${longHost}/">`],
+  ])('gives up on a page with %s at once', async (_name, page) => {
     jest
       .spyOn(ssrf, 'assertUrlAllowed')
       .mockResolvedValue(new URL('https://hostile.example/'));
@@ -68,7 +75,7 @@ describe('favicon.helper', () => {
       .spyOn(ssrf, 'safeFetch')
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(
-        new Response('<link '.repeat((512 * 1024) / 6), {
+        new Response(page, {
           headers: { 'content-type': 'text/html' },
         }),
       );

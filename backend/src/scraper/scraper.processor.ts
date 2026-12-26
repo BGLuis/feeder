@@ -14,7 +14,11 @@ import {
 } from '../alerts/alerts.service';
 import { decryptSecret } from '../common/crypto/secret-box';
 import { findTags, readSocialImage, stripTags } from '../common/html/tags';
-import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
+import {
+  assertUrlAllowed,
+  MAX_URL_LENGTH,
+  safeFetch,
+} from '../common/net/ssrf-guard';
 import { Article } from '../feeds/entities/article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
@@ -33,8 +37,6 @@ import {
 } from './scraper.helpers';
 
 export const URL_MAX = 700;
-// Rewriting an image URL parses it again for every URL nested in it.
-const IMAGE_URL_MAX = 4_096;
 const TITLE_MAX = 512;
 const CONTENT_MAX = 8_000;
 const MAX_ITEMS = 50;
@@ -85,7 +87,7 @@ function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw) return null;
+  if (!raw || raw.length > MAX_URL_LENGTH) return null;
   try {
     return new URL(raw, base).toString();
   } catch {
@@ -97,7 +99,6 @@ function sanitizeImageUrl(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (raw && raw.length > IMAGE_URL_MAX) return null;
   const resolved = resolveMaybeRelative(raw ?? undefined, base);
   if (!resolved || !isHttpUrl(resolved)) return null;
   return maximizeImageUrl(resolved);

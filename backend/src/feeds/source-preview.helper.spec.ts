@@ -23,4 +23,26 @@ describe('runTestSource', () => {
     expect(performance.now() - start).toBeLessThan(3_000);
     expect(result).toMatchObject({ ok: true, items: [{ title: 'A' }] });
   });
+
+  it('ignores an address with a very long host in an API answer', async () => {
+    const host = Array.from({ length: 1_000_000 }, (_, i) =>
+      String.fromCharCode(0x4e00 + (i % 20_000)),
+    ).join('');
+    jest
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([{ title: 'A', url: `https://${host}/` }])),
+      );
+
+    const start = performance.now();
+    const result = await runTestSource(
+      { url: 'https://api.example/items', apiConfig: {} },
+      SourceType.API,
+      'api.example',
+    );
+    expect(performance.now() - start).toBeLessThan(3_000);
+    expect(result.items).toEqual([
+      expect.objectContaining({ title: 'A', url: 'https://api.example/items' }),
+    ]);
+  });
 });

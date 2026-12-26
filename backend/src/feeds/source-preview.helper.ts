@@ -5,6 +5,7 @@ import {
   assertUrlAllowed,
   safeFetch,
   SsrfBlockedError,
+  MAX_URL_LENGTH,
 } from '../common/net/ssrf-guard';
 import { ApiConfigDto, SelectorsDto, TestSourceDto } from './dto/feeds.dto';
 import { SourceType } from './entities/source.entity';
@@ -109,7 +110,7 @@ function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw) return null;
+  if (!raw || raw.length > MAX_URL_LENGTH) return null;
   try {
     const url = new URL(raw, base);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;

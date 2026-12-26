@@ -1,4 +1,4 @@
-// About 0.3 s of parsing. The usual `<![endif]>` in an article costs about 100.
+// Up to about 1 s of parsing. The usual `<![endif]>` in an article costs about 100.
 const MAX_COST = 50_000_000;
 const DECLARATION = /<\s*!(?!--|\[CDATA\[|DOCTYPE)/i;
 

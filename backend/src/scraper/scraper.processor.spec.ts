@@ -865,6 +865,9 @@ describe('ScraperProcessor', () => {
       ['nested URLs', fill('https://a.example/?u=', SIZE)],
       ['many query keys', `https://a.example/?${queryKeys(20_000)}`],
     ];
+    const longHost = Array.from({ length: 1_000_000 }, (_, i) =>
+      String.fromCharCode(0x4e00 + (i % 20_000)),
+    ).join('');
 
     const processWithin = async (source: Source, url: string) => {
       sourceRepo.findOne.mockResolvedValueOnce(source);
@@ -907,6 +910,23 @@ describe('ScraperProcessor', () => {
         ),
       );
       expect((await processFeed('Text')).imageUrl).toBeNull();
+    });
+
+    it('skips an API item whose address has a very long host', async () => {
+      const url = 'https://api.example/items';
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          JSON.stringify([
+            { title: 'A', url: `https://${longHost}/` },
+            { title: 'B', url: '/b' },
+          ]),
+        ),
+      );
+      const saved = await processWithin(
+        { ...rssSource, id: 'api-1', url, type: 'API' as any, apiConfig: {} },
+        url,
+      );
+      expect(saved.title).toBe('B');
     });
 
     it.each(longImages)('drops an API image with %s', async (_name, image) => {
