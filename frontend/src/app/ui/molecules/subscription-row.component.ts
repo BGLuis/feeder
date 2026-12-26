@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, output } from '@angular/core';
+import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import {
@@ -27,7 +27,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
   ],
   template: `
     <div
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 group"
+      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 rounded-[inherit] group"
     >
       <div class="flex items-center gap-4 min-w-0 flex-1">
         <app-source-mark
@@ -75,21 +75,47 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
           </div>
 
           @if (feed().source?.lastError) {
-            <p class="text-xs text-text-danger mt-1 truncate">
-              {{ feed().source.lastError }}
-            </p>
+            <div
+              class="relative w-fit max-w-full mt-1"
+              (mouseenter)="errorOpen.set(true)"
+              (mouseleave)="errorOpen.set(false)"
+              (focusin)="errorOpen.set(true)"
+              (focusout)="errorOpen.set(false)"
+              (document:keydown.escape)="errorOpen.set(false)"
+            >
+              <button
+                type="button"
+                class="block max-w-full truncate rounded-sm text-left text-xs text-text-danger focus-visible:outline-hidden focus-visible:shadow-focus-ring"
+                [attr.aria-describedby]="errorTooltipId()"
+              >
+                {{ feed().source.lastError }}
+              </button>
+              <div
+                role="tooltip"
+                [id]="errorTooltipId()"
+                [class.hidden]="!errorOpen()"
+                class="absolute left-0 top-full z-20 w-max max-w-[min(28rem,60vw)] max-h-60 overflow-y-auto rounded-lg border border-border-default bg-bg-surface p-3 text-xs text-text-primary shadow-elevation-2"
+              >
+                @if (lastErrorRelative()) {
+                  <p class="mb-1 text-text-tertiary">
+                    {{ 'FEED.FAILED_AT' | translate: { time: lastErrorRelative() } }}
+                  </p>
+                }
+                <p class="whitespace-pre-wrap break-words">{{ feed().source.lastError }}</p>
+              </div>
+            </div>
           }
         </div>
       </div>
 
       <div class="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 sm:text-right shrink-0">
-        @if (!isHealthy()) {
+        @if (health() === 'failing') {
           <app-badge
             [label]="'FEED.FETCH_FAILED' | translate"
             tone="danger"
             [dot]="true"
           ></app-badge>
-        } @else if (lastFetchRelative()) {
+        } @else if (health() === 'ok') {
           <app-badge
             [label]="'FEED.SYNCED_AGO' | translate: { time: lastFetchRelative() }"
             tone="accent"
@@ -97,19 +123,15 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
           ></app-badge>
         } @else {
           <app-badge
-            [label]="'COMMON.HEALTHY' | translate"
-            tone="accent"
+            [label]="'FEED.WAITING_FIRST_FETCH' | translate"
+            tone="neutral"
             [dot]="true"
           ></app-badge>
         }
 
-        @if (nextFetchTime()) {
+        @if (nextFetchTime() && !feed().isPaused) {
           <span class="text-xs text-text-tertiary whitespace-nowrap">
-            {{ 'FEED.NEXT_FETCH' | translate }}: {{ nextFetchTime() }}
-          </span>
-        } @else if (missesCount() > 0) {
-          <span class="text-xs text-text-danger whitespace-nowrap">
-            {{ 'FEED.CONSECUTIVE_MISSES' | translate: { count: missesCount() } }}
+            {{ (health() === 'failing' ? 'FEED.NEXT_RETRY' : 'FEED.NEXT_FETCH') | translate }}: {{ nextFetchTime() }}
           </span>
         }
       </div>
@@ -160,22 +182,42 @@ export class SubscriptionRowComponent {
   faviconUrl = computed(() => buildSourceFaviconUrl(this.feed().source?.url, this.apiBaseUrl));
   sourceType = computed(() => this.feed().source?.type as string | undefined);
   deliveryMode = computed(() => this.feed().source?.deliveryMode as string | undefined);
-  missesCount = computed(() => Number(this.feed().source?.consecutiveMisses || 0));
 
-  isHealthy = computed(() => {
-    const misses = this.missesCount();
-    const err = this.feed().source?.lastError;
-    return misses <= 0 && !err;
+  errorOpen = signal(false);
+  errorTooltipId = computed(() => `feed-error-${this.feed().id}`);
+
+  // consecutiveMisses is not a failure: it also grows when a feed has no new posts.
+  health = computed<'ok' | 'failing' | 'waiting'>(() => {
+    const source = this.feed().source;
+    if (source?.lastError) return 'failing';
+    return source?.lastFetchAt ? 'ok' : 'waiting';
   });
 
-  lastFetchRelative = computed(() => {
-    const last = this.feed().source?.lastFetchAt;
-    if (!last) return '';
+  lastFetchRelative = computed(() => this.relativeTime(this.feed().source?.lastFetchAt));
+  lastErrorRelative = computed(() => this.relativeTime(this.feed().source?.lastErrorAt));
+
+  nextFetchTime = computed(() => {
+    const next = this.feed().source?.nextFetchAt;
+    if (!next) return '';
+    const d = new Date(next);
+    const isToday = d.toDateString() === new Date().toDateString();
+    return d.toLocaleString(this.lang(), {
+      ...(isToday ? {} : { month: 'short', day: 'numeric' }),
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  });
+
+  private lang(): string {
+    return this.translate?.getCurrentLang() || this.translate?.getFallbackLang() || 'en';
+  }
+
+  private relativeTime(value?: string | null): string {
+    if (!value) return '';
     try {
-      const d = new Date(last);
+      const d = new Date(value);
       const diffSec = Math.round((d.getTime() - Date.now()) / 1000);
-      const lang = this.translate?.getCurrentLang() || this.translate?.getFallbackLang() || 'en';
-      const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto' });
+      const rtf = new Intl.RelativeTimeFormat(this.lang(), { numeric: 'auto' });
       const absSec = Math.abs(diffSec);
       if (absSec < 60) return rtf.format(diffSec, 'second');
       const diffMin = Math.round(diffSec / 60);
@@ -186,16 +228,5 @@ export class SubscriptionRowComponent {
     } catch {
       return '';
     }
-  });
-
-  nextFetchTime = computed(() => {
-    const next = this.feed().source?.nextFetchAt;
-    if (!next) return '';
-    try {
-      const d = new Date(next);
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    } catch {
-      return '';
-    }
-  });
+  }
 }
