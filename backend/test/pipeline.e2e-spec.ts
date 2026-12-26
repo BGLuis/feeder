@@ -10,7 +10,10 @@ import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
 import { FeedsScheduler } from '../src/feeds/feeds.scheduler';
 import { ScraperProcessor } from '../src/scraper/scraper.processor';
+import { WebhookDelivery } from '../src/webhooks/entities/webhook-delivery.entity';
 import { Webhook } from '../src/webhooks/entities/webhook.entity';
+import { WebhooksProcessor } from '../src/webhooks/webhooks.processor';
+import { WebhooksService } from '../src/webhooks/webhooks.service';
 
 // Runs against a real MySQL because the defects it guards (TypeORM query
 // building, MySQL DDL rules) never show up with mocked repositories.
@@ -187,6 +190,91 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
           newArticles: 0,
         });
         await expect(ds.getRepository(Article).count()).resolves.toBe(2);
+      });
+    });
+
+    describe('webhook delivery log', () => {
+      const webhookId = '00000000-0000-4000-8000-0000000000a1';
+      const otherWebhookId = '00000000-0000-4000-8000-0000000000a2';
+      let server: Server;
+      let receiverUrl: string;
+      let processor: WebhooksProcessor;
+      let service: WebhooksService;
+
+      beforeAll(async () => {
+        server = createServer((req, res) => {
+          res.statusCode = Number(req.url?.slice(1));
+          res.end();
+        });
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        receiverUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+        processor = new WebhooksProcessor(
+          { get: () => '127.0.0.1' } as unknown as ConfigService,
+          ds.getRepository(WebhookDelivery),
+          ds.getRepository(Webhook),
+        );
+        service = new WebhooksService(
+          ds.getRepository(Webhook),
+          ds.getRepository(WebhookDelivery),
+          { add: async () => undefined } as unknown as Queue,
+        );
+        for (const id of [webhookId, otherWebhookId]) {
+          await ds.query(
+            'INSERT INTO `webhook` (id, url, userId) VALUES (?, ?, ?)',
+            [id, receiverUrl, userId],
+          );
+        }
+      });
+
+      afterAll(async () => {
+        await new Promise((resolve) => server.close(resolve));
+      });
+
+      const deliver = (id: string, status: number) =>
+        processor.process({
+          id: 'job',
+          data: {
+            webhookId: id,
+            targetUrl: `${receiverUrl}/${status}`,
+            secret: 'a-signing-secret-1234',
+            payload: {},
+          },
+        } as never);
+
+      it('keeps the newest 20 per webhook, also when deliveries finish at the same time', async () => {
+        await deliver(otherWebhookId, 200);
+        for (let i = 0; i < 5; i++) await deliver(webhookId, 200);
+
+        await Promise.all(
+          Array.from({ length: 30 }, () => deliver(webhookId, 201)),
+        );
+        await expect(deliver(webhookId, 500)).rejects.toThrow('500');
+
+        const kept = await service.findDeliveries(userId, webhookId);
+        expect(kept.map((d) => d.statusCode)).toEqual([
+          500,
+          ...Array.from({ length: 19 }, () => 201),
+        ]);
+        await expect(
+          ds
+            .getRepository(WebhookDelivery)
+            .countBy({ webhook: { id: webhookId } }),
+        ).resolves.toBe(20);
+        await expect(
+          service.findDeliveries(userId, otherWebhookId),
+        ).resolves.toHaveLength(1);
+      });
+
+      it('goes away with its webhook', async () => {
+        await service.remove(userId, webhookId);
+
+        await expect(
+          ds
+            .getRepository(WebhookDelivery)
+            .countBy({ webhook: { id: webhookId } }),
+        ).resolves.toBe(0);
       });
     });
   });
