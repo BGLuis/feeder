@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService, PasskeyCredential } from '../core/auth.service';
+import { AccountSettingsComponent } from './account-settings.component';
 import { WebhooksConfigComponent } from './webhooks-config.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ThemeMode, ThemeService } from '../core/theme.service';
@@ -35,6 +36,7 @@ import {
   imports: [
     ReactiveFormsModule,
     RouterLink,
+    AccountSettingsComponent,
     WebhooksConfigComponent,
     TranslatePipe,
     PageHeaderComponent,
@@ -252,6 +254,9 @@ import {
             }
           </div>
         </section>
+
+        <!-- Password & Account Deletion Section -->
+        <app-account-settings></app-account-settings>
 
         <!-- Personalization & On-device ML Section -->
         <section

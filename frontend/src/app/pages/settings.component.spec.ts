@@ -20,6 +20,7 @@ describe('SettingsComponent', () => {
     listPasskeys: ReturnType<typeof vi.fn>;
     registerPasskey: ReturnType<typeof vi.fn>;
     deletePasskey: ReturnType<typeof vi.fn>;
+    getProfile: ReturnType<typeof vi.fn>;
   };
 
   beforeAll(() => {
@@ -51,6 +52,7 @@ describe('SettingsComponent', () => {
       listPasskeys: vi.fn().mockResolvedValue([]),
       registerPasskey: vi.fn().mockResolvedValue({ verified: true }),
       deletePasskey: vi.fn().mockResolvedValue({ deleted: true }),
+      getProfile: vi.fn().mockResolvedValue({ email: 'test@example.com', hasPassword: true }),
     };
 
     await TestBed.configureTestingModule({

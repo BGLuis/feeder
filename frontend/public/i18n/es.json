@@ -99,7 +99,21 @@
     "OPEN_NEW_TAB": "Abrir artículos en una pestaña nueva",
     "OPEN_NEW_TAB_DESC": "Abrir enlaces externos de artículos en una pestaña separada del navegador.",
     "ADMIN_DESC": "Inspeccionar colas en segundo plano, métricas del sistema y registros operativos.",
-    "OPEN_ADMIN": "Abrir Admin"
+    "OPEN_ADMIN": "Abrir Admin",
+    "ACCOUNT_ACCESS_TITLE": "Contraseña y Cuenta",
+    "ACCOUNT_LOAD_ERROR": "No se pudo cargar tu cuenta.",
+    "CURRENT_PASSWORD": "Contraseña actual",
+    "NEW_PASSWORD": "Nueva contraseña",
+    "NEW_PASSWORD_HINT": "De 10 a 128 caracteres.",
+    "CHANGE_PASSWORD": "Cambiar contraseña",
+    "PASSWORD_CHANGED": "Contraseña cambiada correctamente.",
+    "PASSWORD_CHANGE_ERROR": "No se pudo cambiar la contraseña.",
+    "WRONG_PASSWORD": "Contraseña incorrecta. Inténtalo de nuevo.",
+    "DELETE_ACCOUNT": "Eliminar cuenta",
+    "DELETE_ACCOUNT_DESC": "Eliminar permanentemente tu cuenta y todo lo guardado en ella.",
+    "DELETE_ACCOUNT_WARNING": "Se borrarán tus suscripciones, artículos guardados, webhooks, alertas y passkeys. Esta acción no se puede deshacer.",
+    "DELETE_ACCOUNT_PASSKEY": "Se te pedirá confirmar con tu passkey.",
+    "DELETE_ACCOUNT_ERROR": "No se pudo eliminar la cuenta."
   },
   "SETUP": {
     "WELCOME": "Bienvenido a Feeder",

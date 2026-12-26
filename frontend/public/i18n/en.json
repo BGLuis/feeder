@@ -99,7 +99,21 @@
     "OPEN_NEW_TAB": "Open articles in a new tab",
     "OPEN_NEW_TAB_DESC": "Open external article links in a separate browser tab.",
     "ADMIN_DESC": "Inspect background queues, system metrics, and operational logs.",
-    "OPEN_ADMIN": "Open Admin"
+    "OPEN_ADMIN": "Open Admin",
+    "ACCOUNT_ACCESS_TITLE": "Password & Account",
+    "ACCOUNT_LOAD_ERROR": "Failed to load your account.",
+    "CURRENT_PASSWORD": "Current password",
+    "NEW_PASSWORD": "New password",
+    "NEW_PASSWORD_HINT": "10 to 128 characters.",
+    "CHANGE_PASSWORD": "Change password",
+    "PASSWORD_CHANGED": "Password changed successfully.",
+    "PASSWORD_CHANGE_ERROR": "Failed to change password.",
+    "WRONG_PASSWORD": "Incorrect password. Please try again.",
+    "DELETE_ACCOUNT": "Delete account",
+    "DELETE_ACCOUNT_DESC": "Permanently remove your account and everything saved in it.",
+    "DELETE_ACCOUNT_WARNING": "Your subscriptions, saved articles, webhooks, alerts and passkeys will be erased. This cannot be undone.",
+    "DELETE_ACCOUNT_PASSKEY": "You will be asked to confirm with your passkey.",
+    "DELETE_ACCOUNT_ERROR": "Failed to delete account."
   },
   "SETUP": {
     "WELCOME": "Welcome to Feeder",
