@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -37,6 +38,7 @@ jest.mock('ioredis', () => {
 });
 
 import { AppModule } from './../src/app.module';
+import { User } from './../src/auth/entities/user.entity';
 import { setupApp } from './../src/setup-app';
 import { JwtService } from '@nestjs/jwt';
 import { AdminOverview, AdminService } from './../src/admin/admin.service';
@@ -99,8 +101,14 @@ describe('AppController (e2e)', () => {
   });
 
   describe('admin routes', () => {
-    const tokenFor = (role: UserRole) =>
-      jwtService.sign({ sub: 'test-user-id', email: 'test@example.com', role });
+    const tokenFor = (role: UserRole) => {
+      // #36 reads the role from the database instead of trusting the token.
+      const user = { id: 'test-user-id', email: 'test@example.com', role };
+      jest
+        .spyOn(app.get(getRepositoryToken(User)), 'findOne')
+        .mockResolvedValue(user);
+      return jwtService.sign({ sub: user.id, email: user.email, role });
+    };
 
     beforeAll(() => {
       const adminService = app.get(AdminService);
