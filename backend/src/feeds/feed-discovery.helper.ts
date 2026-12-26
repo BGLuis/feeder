@@ -11,23 +11,23 @@ export interface DiscoveredFeed {
 const FETCH_TIMEOUT_MS = 8_000;
 // Same limit as the scraper: a larger feed could not be fetched later anyway.
 const BODY_MAX_BYTES = 5 * 1024 * 1024;
-const HTML_SCAN_CHARS = 512 * 1024;
 // Same limit as SubscribeDto.url.
 const URL_MAX = 2048;
 const FEEDS_MAX = 20;
 const TITLE_MAX = 200;
+const READ_ATTRIBUTES = ['rel', 'type', 'href', 'title'];
 const FEED_TYPES = ['application/rss+xml', 'application/atom+xml'];
 
 /**
- * Every alternative also accepts the end of the input, so an unclosed comment,
- * script, tag or quote consumes the rest instead of failing. A match that never
- * fails cannot be retried from each `<`, which keeps the scan linear on hostile
- * HTML.
+ * Both patterns also accept the end of the input where a construct is unclosed,
+ * so each match consumes what it read instead of failing. Nothing is read again
+ * from a later `<`, which keeps the scan linear on hostile HTML.
  */
-const HTML_TOKENS =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[\s\S]*?(?:<\/\1|$)|<(link|base)(?=[\s/>])((?:[^>"']+|"[^"]*(?:"|$)|'[^']*(?:'|$))*)/gi;
-const ATTRIBUTES =
-  /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+const HTML_TOKEN =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[\s\S]*?(?:<\/\1|$)|<(link|base)(?=[\s/>])/gi;
+/** Next attribute, or the `>` of the tag. As in HTML, quotes delimit only after `=`. */
+const ATTRIBUTE =
+  /[\s/]*(?:(>)|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]*)))?)/y;
 
 async function readCapped(res: Response): Promise<string> {
   if (!res.body) return '';
@@ -51,17 +51,34 @@ async function isFeed(body: string): Promise<boolean> {
   }
 }
 
-function parseAttributes(tag: string): Map<string, string> {
+/** Attributes of the tag whose name ends at `start`; null when it is never closed. */
+function readAttributes(
+  html: string,
+  start: number,
+): { attributes: Map<string, string>; end: number } | null {
   const attributes = new Map<string, string>();
-  for (const [, name, double, single, bare] of tag.matchAll(ATTRIBUTES)) {
+  ATTRIBUTE.lastIndex = start;
+  let match: RegExpExecArray | null;
+  while ((match = ATTRIBUTE.exec(html)) !== null) {
+    const [, close, name, double, single, bare] = match;
+    if (close) return { attributes, end: ATTRIBUTE.lastIndex };
     const key = name.toLowerCase();
-    if (attributes.has(key)) continue;
+    if (!READ_ATTRIBUTES.includes(key) || attributes.has(key)) continue;
     attributes.set(
       key,
       decodeHTMLStrict(double ?? single ?? bare ?? '').trim(),
     );
   }
-  return attributes;
+  return null;
+}
+
+function mediaType(link: Map<string, string>): string {
+  return (link.get('type') ?? '').split(';')[0].trim().toLowerCase();
+}
+
+function isFeedLink(link: Map<string, string>): boolean {
+  const rel = (link.get('rel') ?? '').toLowerCase().split(/\s+/);
+  return rel.includes('alternate') && FEED_TYPES.includes(mediaType(link));
 }
 
 function resolveUrl(href: string, base: string): string | null {
@@ -78,23 +95,24 @@ export function extractFeedLinks(
 ): DiscoveredFeed[] {
   const links: Map<string, string>[] = [];
   let baseHref: string | undefined;
-  for (const [, , tag, rawAttributes] of html.matchAll(HTML_TOKENS)) {
+  HTML_TOKEN.lastIndex = 0;
+  let token: RegExpExecArray | null;
+  while ((token = HTML_TOKEN.exec(html)) !== null) {
+    const tag = token[2]?.toLowerCase();
     if (!tag) continue;
-    const attributes = parseAttributes(rawAttributes);
-    if (tag.toLowerCase() === 'link') links.push(attributes);
-    else baseHref ??= attributes.get('href');
+    const parsed = readAttributes(html, HTML_TOKEN.lastIndex);
+    if (!parsed) break;
+    HTML_TOKEN.lastIndex = parsed.end;
+    if (tag === 'base') baseHref ??= parsed.attributes.get('href');
+    else if (isFeedLink(parsed.attributes)) links.push(parsed.attributes);
   }
   const base = resolveUrl(baseHref ?? '', pageUrl) ?? pageUrl;
 
   const feeds = new Map<string, DiscoveredFeed>();
   for (const link of links) {
     if (feeds.size >= FEEDS_MAX) break;
-    const rel = (link.get('rel') ?? '').toLowerCase().split(/\s+/);
-    const type = (link.get('type') ?? '').split(';')[0].trim().toLowerCase();
     const href = link.get('href');
-    if (!href || !rel.includes('alternate') || !FEED_TYPES.includes(type)) {
-      continue;
-    }
+    if (!href) continue;
     const url = resolveUrl(href, base);
     if (
       !url ||
@@ -105,7 +123,7 @@ export function extractFeedLinks(
       continue;
     }
     const title = link.get('title')?.slice(0, TITLE_MAX);
-    feeds.set(url, { url, ...(title ? { title } : {}), type });
+    feeds.set(url, { url, ...(title ? { title } : {}), type: mediaType(link) });
   }
   return [...feeds.values()];
 }
@@ -125,7 +143,6 @@ export async function discoverFeeds(
         // What the scraper sends, so a URL that negotiates its content is judged
         // by the answer the scraper will get.
         accept: 'application/rss+xml, application/xml, text/xml, */*',
-        'user-agent': 'Feeder/2.0 (+https://localhost)',
       },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     },
@@ -135,5 +152,5 @@ export async function discoverFeeds(
 
   const body = await readCapped(res);
   if (await isFeed(body)) return [{ url }];
-  return extractFeedLinks(body.slice(0, HTML_SCAN_CHARS), res.url || url);
+  return extractFeedLinks(body, res.url || url);
 }

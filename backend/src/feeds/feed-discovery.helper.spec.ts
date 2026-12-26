@@ -102,6 +102,24 @@ describe('extractFeedLinks', () => {
     ]);
   });
 
+  it.each([
+    ['a doubled closing quote', '<link rel="stylesheet" href="/x.css"">'],
+    ['an apostrophe in a bare value', "<link rel=x title=Bob's>"],
+    ['a quote inside a quoted value', '<link rel="x" title="5" tall">'],
+    ['a stray quote in <base>', '<base target="_blank"">'],
+  ])('finds the feeds after %s', (_, broken) => {
+    const html = `${broken}
+      <link rel="alternate" type="application/rss+xml" title="It's" href="/feed.xml">`;
+
+    expect(extractFeedLinks(html, PAGE)).toEqual([
+      {
+        url: 'https://example.com/feed.xml',
+        title: "It's",
+        type: 'application/rss+xml',
+      },
+    ]);
+  });
+
   it('drops the hrefs that SubscribeDto would reject, and duplicates', () => {
     const hrefs = [
       'javascript:alert(1)',
@@ -145,11 +163,20 @@ describe('extractFeedLinks', () => {
     ['odd quotes', `<link a="' `],
     ['equal signs', '<link = a= '],
     ['blanks', '<link a          '],
+    ['one tag full of quoted values', '=""'],
+    ['one tag full of open quotes', ` a="'`],
+    ['many tags', '<link a>'],
+    [
+      'many feeds',
+      '<link rel=alternate type=application/rss+xml href=http://10.0.0.1/>',
+    ],
   ])('scans hostile HTML in linear time: %s', (_, piece) => {
-    const html = piece.repeat(Math.ceil((512 * 1024) / piece.length)) + `"`;
+    // A linear scan takes about a second here, a quadratic one more than minutes.
+    const size = 5 * 1024 * 1024;
+    const html = `<link ${piece.repeat(Math.ceil(size / piece.length))}"`;
     const start = Date.now();
     extractFeedLinks(html, PAGE);
-    expect(Date.now() - start).toBeLessThan(1000);
+    expect(Date.now() - start).toBeLessThan(4000);
   });
 });
 
@@ -174,7 +201,7 @@ describe('discoverFeeds', () => {
   });
 
   it('judges a URL that negotiates its content by what the scraper will get', async () => {
-    jest
+    const fetchSpy = jest
       .spyOn(ssrf, 'safeFetch')
       .mockImplementationOnce((_url, init) =>
         Promise.resolve(
@@ -188,6 +215,10 @@ describe('discoverFeeds', () => {
         ),
       );
     await expect(discoverFeeds(PAGE, '')).resolves.toEqual([{ url: PAGE }]);
+    // Servers also answer by user agent, and the scraper sends none of its own.
+    expect(fetchSpy.mock.calls[0][1].headers).toEqual({
+      accept: 'application/rss+xml, application/xml, text/xml, */*',
+    });
   });
 
   it('returns an empty list for a page without feed links', async () => {
@@ -204,6 +235,15 @@ describe('discoverFeeds', () => {
 
     const [feed] = await discoverFeeds('https://old.org/', '');
     expect(feed.url).toBe('https://www.new.org/blog/feed.xml');
+  });
+
+  it('finds a link far into a large page', async () => {
+    respond(
+      `<script>${'x'.repeat(2 * 1024 * 1024)}</script>
+      <link rel="alternate" type="application/rss+xml" href="/feed.xml">`,
+    );
+    const feeds = await discoverFeeds(PAGE, '');
+    expect(feeds.map((f) => f.url)).toEqual(['https://example.com/feed.xml']);
   });
 
   it('does not crash on a page that is not UTF-8', async () => {
