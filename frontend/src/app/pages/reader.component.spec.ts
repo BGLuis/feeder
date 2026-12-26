@@ -489,6 +489,25 @@ describe('ReaderComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('137 unread');
   });
 
+  it('a manual refresh that answers after another tag was selected does not replace its list', async () => {
+    await settle();
+    toastSpy.promise = vi.fn().mockImplementation((work: Promise<unknown>) => work);
+    const listOf = (id: string) => ({ data: [{ id, title: id }], total: 1, page: 1, totalPages: 1 });
+    let answer!: (list: unknown) => void;
+    feedsServiceSpy.getArticles = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue(listOf('tech'));
+
+    const refresh = component.refresh(true);
+    component.selectTag('tech');
+    await settle();
+    answer(listOf('any'));
+    await refresh;
+
+    expect(component.articles().map((a) => a.id)).toEqual(['tech']);
+  });
+
   it('turning Trending on drops the tag and reloads, so the list matches the filter', async () => {
     await settle();
     component.selectTag('tech');
@@ -562,6 +581,69 @@ describe('ReaderComponent', () => {
       component.setView('saved');
       await settle();
       expect(button()).toBeUndefined();
+    });
+
+    describe('when another tag is selected before it finishes', () => {
+      const listOf = (id: string, isRead = false) => ({
+        data: [{ id, title: id, isRead }],
+        total: 1,
+        page: 1,
+        totalPages: 1,
+      });
+      let confirmRead!: () => void;
+
+      beforeEach(async () => {
+        feedsServiceSpy.stats.set({
+          unreadCount: 40,
+          perTagCounts: [{ tag: 'tech', count: 9, unreadCount: 5 }],
+        });
+        feedsServiceSpy.getArticles = vi
+          .fn()
+          .mockImplementation(async ({ tag }) => listOf(tag ?? 'any'));
+        feedsServiceSpy.markRead = vi
+          .fn()
+          .mockReturnValue(new Promise<void>((resolve) => (confirmRead = resolve)));
+        await settle();
+        component.selectTag('tech');
+        await settle();
+      });
+
+      it('still marks only the tag it was pressed on, and leaves the new list and counter right', async () => {
+        component.markRead(component.articles()[0]);
+        const markAll = component.markAllRead();
+        component.selectAllNews();
+        await settle();
+        confirmRead();
+        await markAll;
+        await settle();
+
+        expect(feedsServiceSpy.markAllRead).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ tag: 'tech' }),
+        );
+        expect(toastSpy.success).toHaveBeenCalledWith('Articles marked as read', {
+          description: 'tech',
+        });
+        expect(component.articles().map((a) => a.id)).toEqual(['any']);
+        expect(fixture.nativeElement.textContent).toContain('40 unread');
+      });
+
+      it('does not end the loading of the new list when it fails', async () => {
+        let fail!: (e: Error) => void;
+        feedsServiceSpy.markAllRead.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+        const markAll = component.markAllRead();
+        let answer!: (list: unknown) => void;
+        feedsServiceSpy.getArticles.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        component.selectAllNews();
+
+        fail(new Error('500'));
+        await markAll;
+        expect(component.loading()).toBe(true);
+
+        answer(listOf('any'));
+        await settle();
+        expect(component.loading()).toBe(false);
+        expect(component.articles().map((a) => a.id)).toEqual(['any']);
+      });
     });
 
     it('keeps the list and reports the error when the request fails', async () => {

@@ -764,6 +764,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
     this.hasMore.set(true);
     this.loading.set(true);
     this.forgetSavedChanges();
+    const requestId = ++this.requestCounter;
     try {
       const response = await this.feedsService.getArticles({
         view: this.view(),
@@ -774,6 +775,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
         limit: this.limit,
       });
       const data = response.data || [];
+      if (requestId !== this.requestCounter) return response.total ?? data.length;
       this.hydrateUserState(data);
       this.articles.set(data);
       this.lastSyncedAt.set(new Date());
@@ -781,7 +783,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
       if (this.hasMore()) this.page.set(2);
       return response.total ?? data.length;
     } finally {
-      this.loading.set(false);
+      if (requestId === this.requestCounter) this.loading.set(false);
     }
   }
 
@@ -893,6 +895,9 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
   async markAllRead() {
     if (this.loading() || this.unreadCount() === 0) return;
+    // Taken before waiting: the filters stay clickable, and this cannot be undone.
+    const tag = this.selectedTag() || undefined;
+    const requestId = this.requestCounter;
     // The browser clock may run behind the server: never leave out a listed article.
     const before = Math.max(
       this.lastSyncedAt()?.getTime() ?? 0,
@@ -901,15 +906,16 @@ export class ReaderComponent implements OnInit, OnDestroy {
     this.loading.set(true);
     try {
       await this.pendingSaves();
-      await this.feedsService.markAllRead({
-        tag: this.selectedTag() || undefined,
-        before: new Date(before).toISOString(),
+      await this.feedsService.markAllRead({ tag, before: new Date(before).toISOString() });
+      this.toast.success(this.t('TIMELINE.MARKED_ALL_READ', 'Articles marked as read'), {
+        description: tag,
       });
-      this.toast.success(this.t('TIMELINE.MARKED_ALL_READ', 'Articles marked as read'));
       await this.loadArticles(true);
     } catch {
-      this.loading.set(false);
-      this.toast.error(this.t('TIMELINE.MARK_ALL_READ_ERROR', 'Could not mark everything as read'));
+      if (requestId === this.requestCounter) this.loading.set(false);
+      this.toast.error(this.t('TIMELINE.MARK_ALL_READ_ERROR', 'Could not mark everything as read'), {
+        description: tag,
+      });
     }
   }
 
