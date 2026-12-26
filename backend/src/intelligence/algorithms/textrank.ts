@@ -51,12 +51,15 @@ const ABBR_PATTERN = new RegExp(
 );
 
 const DOT_PLACEHOLDER = '\uE000';
+// An article that carries the placeholders itself could repeat a long URL in
+// every sentence.
+const PLACEHOLDERS = /[\uE000-\uE002]/g;
 
 /**
  * PT/EN/ES-aware sentence segmentation preserving original sentence substrings.
  */
 export function segmentSentences(rawText: string): string[] {
-  const text = stripHtml(rawText);
+  const text = stripHtml(rawText).replace(PLACEHOLDERS, '');
   if (!text) return [];
 
   // Protect URLs, decimal numbers, and common abbreviations before splitting

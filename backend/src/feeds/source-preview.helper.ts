@@ -1,13 +1,15 @@
-import Parser = require('rss-parser');
 import { chromium } from 'playwright';
 import { decryptSecret } from '../common/crypto/secret-box';
+import { stripTags } from '../common/html/tags';
 import {
   assertUrlAllowed,
   safeFetch,
   SsrfBlockedError,
 } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 import { ApiConfigDto, SelectorsDto, TestSourceDto } from './dto/feeds.dto';
 import { SourceType } from './entities/source.entity';
+import Parser = require('./feed-parser');
 
 export interface PreviewItem {
   title: string;
@@ -108,7 +110,7 @@ function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw) return null;
+  if (!raw || isUrlTooLong(raw)) return null;
   try {
     const url = new URL(raw, base);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
@@ -257,8 +259,7 @@ async function testRssSource(
     .map((item) => ({
       title: String(item.title || 'Untitled').slice(0, 512),
       url: String(item.link || dto.url),
-      content: (item.contentSnippet || item.content || '')
-        .replace(/<[^>]+>/g, '')
+      content: stripTags(item.contentSnippet || item.content || '')
         .trim()
         .slice(0, 500),
       imageUrl: (item as any).enclosure?.url ?? null,

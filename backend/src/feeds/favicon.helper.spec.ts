@@ -59,4 +59,31 @@ describe('favicon.helper', () => {
     expect(asset?.contentType).toBe('image/png');
     expect(safeFetchSpy).toHaveBeenCalledTimes(3);
   });
+
+  const longHost = Array.from({ length: 170_000 }, (_, i) =>
+    String.fromCharCode(0x4e00 + (i % 20_000)),
+  ).join('');
+
+  it.each([
+    ['unclosed link tags', '<link '.repeat((512 * 1024) / 6)],
+    ['a very long host', `<link rel="icon" href="https://${longHost}/">`],
+  ])('gives up on a page with %s at once', async (_name, page) => {
+    jest
+      .spyOn(ssrf, 'assertUrlAllowed')
+      .mockResolvedValue(new URL('https://hostile.example/'));
+    jest
+      .spyOn(ssrf, 'safeFetch')
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response(page, {
+          headers: { 'content-type': 'text/html' },
+        }),
+      );
+
+    const start = performance.now();
+    await expect(
+      fetchSiteFavicon('https://hostile.example/'),
+    ).resolves.toBeNull();
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });

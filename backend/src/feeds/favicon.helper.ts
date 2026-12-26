@@ -1,4 +1,6 @@
+import { findTags } from '../common/html/tags';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 
 export interface FaviconAsset {
   buffer: Buffer;
@@ -114,10 +116,7 @@ async function tryFetchImage(
 
 function extractIconLinks(html: string, baseOrigin: string): string[] {
   const links: string[] = [];
-  const tagRegex = /<link\b[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = tagRegex.exec(html)) !== null) {
-    const tag = match[0];
+  for (const tag of findTags(html, 'link')) {
     const relMatch = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
     const rel = (
       relMatch?.[1] ||
@@ -137,7 +136,9 @@ function extractIconLinks(html: string, baseOrigin: string): string[] {
       tag,
     );
     const href = hrefMatch?.[1] || hrefMatch?.[2] || hrefMatch?.[3];
-    if (!href || href.startsWith('data:')) continue;
+    if (!href || isUrlTooLong(href) || href.startsWith('data:')) {
+      continue;
+    }
     try {
       const resolved = new URL(href, baseOrigin);
       if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {

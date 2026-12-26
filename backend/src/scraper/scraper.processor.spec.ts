@@ -930,6 +930,135 @@ describe('ScraperProcessor', () => {
     });
   });
 
+  describe('hostile content', () => {
+    const TIME_LIMIT_MS = 3_000;
+    const SIZE = 256 * 1024;
+    const fill = (part: string, size: number) =>
+      part.repeat(size / part.length);
+    const queryKeys = (count: number) =>
+      Array.from({ length: count }, (_, i) => `k${i}=1`).join('&');
+    const longImages: [string, string][] = [
+      ['nested URLs', fill('https://a.example/?u=', SIZE)],
+      ['many query keys', `https://a.example/?${queryKeys(20_000)}`],
+    ];
+    const longHost = Array.from({ length: 1_000_000 }, (_, i) =>
+      String.fromCharCode(0x4e00 + (i % 20_000)),
+    ).join('');
+
+    const processWithin = async (source: Source, url: string) => {
+      sourceRepo.findOne.mockResolvedValueOnce(source);
+      const start = performance.now();
+      await processor.process(job({ sourceId: source.id, url }));
+      expect(performance.now() - start).toBeLessThan(TIME_LIMIT_MS);
+      return articleRepo.save.mock.calls[0][0] as Article;
+    };
+
+    const processFeed = async (description: string) => {
+      const Parser = jest.requireActual('rss-parser');
+      parseStringMock.mockImplementationOnce((xml: string) =>
+        new Parser().parseString(xml),
+      );
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          `<rss version="2.0"><channel><item><title>A</title><link>https://feed.example/a</link><description><![CDATA[${description}]]></description></item></channel></rss>`,
+        ),
+      );
+      return processWithin(rssSource, rssSource.url);
+    };
+
+    it('saves an item whose tags are never closed', async () => {
+      const saved = await processFeed(`Text ${fill('<img ', SIZE)}`);
+      expect(saved.content).toMatch(/^Text <img/);
+    });
+
+    it.each(longImages)('drops an image with %s', async (_name, image) => {
+      const saved = await processFeed(`Text <img src="${image}">`);
+      expect(saved.content).toBe('Text');
+      expect(saved.imageUrl).toBeNull();
+    });
+
+    it.each(longImages)('drops an og:image with %s', async (_name, image) => {
+      safeFetchMock.mockImplementation(async (url: string) =>
+        feedResponse(
+          url === 'https://feed.example/a'
+            ? `<meta property="og:image" content="${image.slice(0, 200_000)}">`
+            : '',
+        ),
+      );
+      expect((await processFeed('Text')).imageUrl).toBeNull();
+    });
+
+    it('skips an API item whose address has a very long host', async () => {
+      const url = 'https://api.example/items';
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          JSON.stringify([
+            { title: 'A', url: `https://${longHost}/` },
+            { title: 'B', url: '/b' },
+          ]),
+        ),
+      );
+      const saved = await processWithin(
+        { ...rssSource, id: 'api-1', url, type: 'API' as any, apiConfig: {} },
+        url,
+      );
+      expect(saved.title).toBe('B');
+    });
+
+    it('reads a digest whose images all have a slow host', async () => {
+      // Out of order, the letters of a host take longer to convert.
+      const host = (seed: number) =>
+        Array.from({ length: 4_000 }, (_, i) =>
+          String.fromCharCode(0x4e00 + ((i * 7_919 + seed) % 20_000)),
+        ).join('');
+      const items = Array.from(
+        { length: 300 },
+        (_, i) =>
+          `<item><title>${i}</title><link>https://feed.example/${i}</link><description><![CDATA[<img src="https://a.example/?u=https://${host(i)}/">]]></description></item>`,
+      );
+      const Parser = jest.requireActual('rss-parser');
+      parseStringMock.mockImplementationOnce((xml: string) =>
+        new Parser().parseString(xml),
+      );
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          `<rss version="2.0"><channel>${items.join('')}</channel></rss>`,
+        ),
+      );
+      await processWithin(
+        { ...rssSource, deliveryMode: 'DIGEST' as any },
+        rssSource.url,
+      );
+    });
+
+    it.each(longImages)('drops an API image with %s', async (_name, image) => {
+      const url = 'https://api.example/items';
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          JSON.stringify([
+            {
+              title: 'A',
+              url: 'https://api.example/a',
+              content: fill('<', SIZE),
+              image,
+            },
+          ]),
+        ),
+      );
+      const saved = await processWithin(
+        {
+          ...rssSource,
+          id: 'api-1',
+          url,
+          type: 'API' as any,
+          apiConfig: {},
+        },
+        url,
+      );
+      expect(saved.imageUrl).toBeNull();
+    });
+  });
+
   describe('SourceType.API mode', () => {
     it('fetches JSON via safeFetch with decrypted headers, POST body, and dot-path/urlTemplate mapping', async () => {
       const apiSource = {
@@ -1071,6 +1200,53 @@ describe('ScraperProcessor', () => {
       expect(saved.url).toBe('https://blog.example/posts/1');
       expect(saved.imageUrl).toBe('https://blog.example/img/1.jpg');
       expect(saved.publishedAt.toISOString()).toBe('2026-01-15T10:00:00.000Z');
+    });
+
+    it.each([
+      ['card', { item: '.card', title: 'h2', url: 'a@href' }],
+      ['page', { title: 'h2', url: 'a@href' }],
+    ])('skips a %s whose link is too long', async (_name, selectors) => {
+      sourceRepo.findOne.mockResolvedValueOnce({
+        ...rssSource,
+        id: 'scr-long',
+        type: SourceType.SCRAPE,
+        selectors,
+      });
+      assertUrlAllowedMock.mockResolvedValue(new URL('https://blog.example'));
+      const find = (sel: string) =>
+        Promise.resolve(
+          {
+            h2: { innerText: jest.fn().mockResolvedValue('Title') },
+            a: {
+              getAttribute: jest
+                .fn()
+                .mockResolvedValue(`/p?${'q'.repeat(5_000)}`),
+            },
+          }[sel] ?? null,
+        );
+      const page = {
+        goto: jest
+          .fn()
+          .mockResolvedValue({ ok: () => true, status: () => 200 }),
+        waitForSelector: jest.fn().mockResolvedValue(undefined),
+        title: jest.fn().mockResolvedValue('Title'),
+        $: find,
+        $$: jest.fn().mockResolvedValue([{ $: find }]),
+      };
+      launchMock.mockResolvedValue({
+        isConnected: () => true,
+        newContext: jest.fn().mockResolvedValue({
+          newPage: jest.fn().mockResolvedValue(page),
+          setDefaultTimeout: () => undefined,
+          close: jest.fn().mockResolvedValue(undefined),
+        }),
+        close: jest.fn().mockResolvedValue(undefined),
+      });
+
+      await processor.process(
+        job({ sourceId: 'scr-long', url: 'https://blog.example' }),
+      );
+      expect(articleRepo.save).not.toHaveBeenCalled();
     });
 
     it('extracts @attr and url/imageUrl aliases in runSingleItem', async () => {

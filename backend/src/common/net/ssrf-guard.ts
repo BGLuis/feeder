@@ -1,5 +1,5 @@
 import { promises as dns } from 'node:dns';
-import { isIP } from 'node:net';
+import { BlockList, isIP } from 'node:net';
 import {
   registerDecorator,
   ValidationOptions,
@@ -32,65 +32,65 @@ export class SsrfBlockedError extends Error {
 
 const MAX_REDIRECTS = 5;
 
-function ipv4ToInt(ip: string): number {
-  const parts = ip.split('.').map((p) => Number(p));
-  return (
-    ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3]
-  );
-}
+/**
+ * Headers that may follow a redirect to another origin. Any other may be a
+ * credential: API sources send whatever header their owner configured. The
+ * webhook signature only proves who sent the body, which is sent along.
+ */
+const CROSS_ORIGIN_HEADERS = new Set([
+  'accept',
+  'accept-language',
+  'content-language',
+  'content-type',
+  'user-agent',
+  'x-feeder-signature',
+  'x-feeder-timestamp',
+]);
 
-function isBlockedIpv4(ip: string): boolean {
-  const n = ipv4ToInt(ip);
-  const inRange = (base: string, maskBits: number) => {
-    const mask = maskBits === 0 ? 0 : (0xffffffff << (32 - maskBits)) >>> 0;
-    return (n & mask) === (ipv4ToInt(base) & mask);
-  };
-  return (
-    inRange('0.0.0.0', 8) || // "this" network / unspecified
-    inRange('10.0.0.0', 8) || // RFC1918
-    inRange('100.64.0.0', 10) || // CGNAT
-    inRange('127.0.0.0', 8) || // loopback
-    inRange('169.254.0.0', 16) || // link-local (incl. cloud metadata 169.254.169.254)
-    inRange('172.16.0.0', 12) || // RFC1918
-    inRange('192.0.0.0', 24) || // IETF protocol assignments
-    inRange('192.168.0.0', 16) || // RFC1918
-    inRange('198.18.0.0', 15) || // benchmarking
-    inRange('224.0.0.0', 4) || // multicast
-    inRange('240.0.0.0', 4) // reserved
-  );
-}
+const BLOCKED_IPV4: [string, number][] = [
+  ['0.0.0.0', 8], // "this" network / unspecified
+  ['10.0.0.0', 8], // RFC1918
+  ['100.64.0.0', 10], // CGNAT
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local (incl. cloud metadata 169.254.169.254)
+  ['172.16.0.0', 12], // RFC1918
+  ['192.0.0.0', 24], // IETF protocol assignments
+  ['192.168.0.0', 16], // RFC1918
+  ['198.18.0.0', 15], // benchmarking
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved
+];
 
-function normalizeIpv6(ip: string): string {
-  return ip
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '')
-    .split('%')[0];
-}
+const BLOCKED_IPV6: [string, number][] = [
+  ['::', 96], // unspecified, loopback and IPv4-compatible
+  ['::ffff:0:0:0', 96], // IPv4-translated
+  ['64:ff9b:1::', 48], // local-use NAT64
+  ['2001::', 32], // Teredo
+  ['2002::', 16], // 6to4
+  ['fc00::', 7], // unique local
+  ['fe80::', 10], // link-local
+  ['fec0::', 10], // site-local
+  ['ff00::', 8], // multicast
+];
 
-function isBlockedIpv6(raw: string): boolean {
-  const ip = normalizeIpv6(raw);
-  if (ip === '::1' || ip === '::' || ip === '0:0:0:0:0:0:0:1') return true;
-  if (
-    ip.startsWith('fe80') ||
-    ip.startsWith('fe9') ||
-    ip.startsWith('fea') ||
-    ip.startsWith('feb')
-  ) {
-    return true; // link-local fe80::/10
-  }
-  if (ip.startsWith('fc') || ip.startsWith('fd')) return true; // unique local fc00::/7
-  if (ip.startsWith('ff')) return true; // multicast
-  // IPv4-mapped (::ffff:a.b.c.d)
-  const mapped = ip.match(/::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isBlockedIpv4(mapped[1]);
-  return false;
+const blockedAddresses = new BlockList();
+for (const [base, bits] of BLOCKED_IPV4) {
+  // Also matches the IPv4-mapped form (::ffff:a.b.c.d).
+  blockedAddresses.addSubnet(base, bits, 'ipv4');
+  // NAT64 leads to the embedded address, and public sites use it too.
+  blockedAddresses.addSubnet(`64:ff9b::${base}`, 96 + bits, 'ipv6');
+}
+for (const [base, bits] of BLOCKED_IPV6) {
+  blockedAddresses.addSubnet(base, bits, 'ipv6');
 }
 
 export function isBlockedIp(ip: string): boolean {
   const version = isIP(ip);
-  if (version === 4) return isBlockedIpv4(ip);
-  if (version === 6) return isBlockedIpv6(ip);
-  return true; // not a parseable IP -> treat as unsafe
+  if (version === 0) return true; // not a parseable IP -> treat as unsafe
+  return blockedAddresses.check(
+    ip.split('%')[0],
+    version === 4 ? 'ipv4' : 'ipv6',
+  );
 }
 
 function parseAllowedHosts(csv: string | undefined): Set<string> {
@@ -173,7 +173,8 @@ export async function assertUrlAllowed(
 
 /**
  * Perform `fetch`, following redirects manually so every hop is re-checked by
- * `assertUrlAllowed`. Caller owns timeouts via `init.signal`.
+ * `assertUrlAllowed`, and credentials stay with the origin they were meant for.
+ * Caller owns timeouts via `init.signal`.
  */
 export async function safeFetch(
   raw: string,
@@ -185,6 +186,7 @@ export async function safeFetch(
     const res = await fetch(currentUrl, { ...init, redirect: 'manual' });
     if (res.status >= 300 && res.status < 400 && res.headers.has('location')) {
       const next = new URL(res.headers.get('location') as string, currentUrl);
+      const leavesOrigin = next.origin !== new URL(currentUrl).origin;
       currentUrl = (
         await assertUrlAllowed(next.toString(), allowedHostsCsv)
       ).toString();
@@ -193,6 +195,11 @@ export async function safeFetch(
       const headers = new Headers(init.headers);
       headers.delete('if-none-match');
       headers.delete('if-modified-since');
+      for (const name of [...headers.keys()]) {
+        if (leavesOrigin && !CROSS_ORIGIN_HEADERS.has(name)) {
+          headers.delete(name);
+        }
+      }
       init = { ...init, headers };
       continue;
     }
