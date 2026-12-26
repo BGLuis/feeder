@@ -501,6 +501,8 @@ export class FeedsService {
         sub.source.apiConfig = nextApiConfig;
         sub.source.deliveryMode = nextDeliveryMode;
         sub.source.type = nextType;
+        sub.source.etag = null;
+        sub.source.lastModified = null;
         await this.sourceRepository.save(sub.source);
       } else {
         const clone = new Source();

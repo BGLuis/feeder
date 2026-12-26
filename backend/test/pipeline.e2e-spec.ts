@@ -137,16 +137,32 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
     describe('RSS ingestion', () => {
       let server: Server;
       let feedUrl: string;
+      let etag: string | undefined;
+      let extraItem: string;
+      const statuses: number[] = [];
 
       beforeAll(async () => {
-        server = createServer((_req, res) => {
+        server = createServer((req, res) => {
           const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+          if (req.url !== '/feed') {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          if (etag) res.setHeader('etag', etag);
+          res.statusCode =
+            etag && req.headers['if-none-match'] === etag ? 304 : 200;
+          statuses.push(res.statusCode);
+          if (res.statusCode === 304) {
+            res.end();
+            return;
+          }
           res.setHeader('content-type', 'application/rss+xml');
           res.end(
             `<?xml version="1.0"?><rss version="2.0"><channel><title>e2e</title>
 						<item><title>One</title><link>${base}/one</link></item>
 						<item><title>Two</title><link>${base}/two</link></item>
-						</channel></rss>`,
+						${extraItem}</channel></rss>`,
           );
         });
         await new Promise<void>((resolve) =>
@@ -155,13 +171,18 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
         feedUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/feed`;
       });
 
+      beforeEach(() => {
+        etag = undefined;
+        extraItem = '';
+        statuses.length = 0;
+      });
+
       afterAll(async () => {
         await new Promise((resolve) => server.close(resolve));
       });
 
-      it('a second fetch of the same feed succeeds and stores nothing new', async () => {
-        await addSubscribedSource('src-rss', feedUrl, null);
-        const processor = new ScraperProcessor(
+      const createProcessor = () =>
+        new ScraperProcessor(
           ds.getRepository(Article),
           ds.getRepository(Source),
           ds.getRepository(Subscription),
@@ -172,13 +193,17 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
               key === 'SSRF_ALLOWED_HOSTS' ? '127.0.0.1' : undefined,
           } as unknown as ConfigService,
         );
-        const job = (id: string) =>
-          ({
-            id,
-            data: { sourceId: 'src-rss', url: feedUrl },
-            attemptsMade: 0,
-            opts: { attempts: 1 },
-          }) as never;
+      const job = (id: string) =>
+        ({
+          id,
+          data: { sourceId: 'src-rss', url: feedUrl },
+          attemptsMade: 0,
+          opts: { attempts: 1 },
+        }) as never;
+
+      it('a second fetch of the same feed succeeds and stores nothing new', async () => {
+        await addSubscribedSource('src-rss', feedUrl, null);
+        const processor = createProcessor();
 
         await expect(processor.process(job('first'))).resolves.toEqual({
           newArticles: 2,
@@ -187,6 +212,28 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
           newArticles: 0,
         });
         await expect(ds.getRepository(Article).count()).resolves.toBe(2);
+      });
+
+      it('an unchanged feed answers 304 and a changed one still brings the new article', async () => {
+        await addSubscribedSource('src-rss', feedUrl, null);
+        const processor = createProcessor();
+        etag = 'W/"v1"';
+
+        await processor.process(job('first'));
+        await expect(processor.process(job('unchanged'))).resolves.toEqual({
+          newArticles: 0,
+        });
+        expect(statuses).toEqual([200, 304]);
+
+        etag = 'W/"v2"';
+        extraItem = `<item><title>Three</title><link>${feedUrl}/three</link></item>`;
+        await expect(processor.process(job('changed'))).resolves.toEqual({
+          newArticles: 1,
+        });
+        expect(statuses).toEqual([200, 304, 200]);
+        await expect(
+          ds.getRepository(Source).findOneByOrFail({ id: 'src-rss' }),
+        ).resolves.toMatchObject({ etag: 'W/"v2"', consecutiveMisses: 0 });
       });
     });
   });
