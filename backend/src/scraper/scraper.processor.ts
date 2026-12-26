@@ -33,6 +33,8 @@ import {
 } from './scraper.helpers';
 
 export const URL_MAX = 700;
+// Rewriting an image URL parses it again for every URL nested in it.
+const IMAGE_URL_MAX = 4_096;
 const TITLE_MAX = 512;
 const CONTENT_MAX = 8_000;
 const MAX_ITEMS = 50;
@@ -95,6 +97,7 @@ function sanitizeImageUrl(
   raw: string | null | undefined,
   base: string,
 ): string | null {
+  if (raw && raw.length > IMAGE_URL_MAX) return null;
   const resolved = resolveMaybeRelative(raw ?? undefined, base);
   if (!resolved || !isHttpUrl(resolved)) return null;
   return maximizeImageUrl(resolved);

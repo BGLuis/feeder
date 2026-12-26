@@ -112,6 +112,7 @@ describe('ssrf-guard', () => {
       Accept: 'application/json',
       'Content-Type': 'application/json',
       'x-feeder-signature': 't=1,v1=ab',
+      'x-feeder-timestamp': '1',
     };
 
     beforeEach(() => {
@@ -148,6 +149,7 @@ describe('ssrf-guard', () => {
       accept: 'application/json',
       'content-type': 'application/json',
       'x-feeder-signature': 't=1,v1=ab',
+      'x-feeder-timestamp': '1',
     };
 
     it('keeps the credentials on a redirect inside the same origin', async () => {
@@ -169,6 +171,12 @@ describe('ssrf-guard', () => {
         body: '{}',
         headers: withoutCredentials,
       });
+    });
+
+    it('does not send them later, on a redirect inside the other origin', async () => {
+      const calls = await follow('https://evil.example/', '/2');
+      expect(calls[2].url).toBe('https://evil.example/2');
+      expect(calls[2].headers).toEqual(withoutCredentials);
     });
 
     it('does not give them back when another origin redirects to the first', async () => {

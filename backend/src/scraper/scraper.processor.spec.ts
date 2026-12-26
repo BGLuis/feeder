@@ -854,6 +854,89 @@ describe('ScraperProcessor', () => {
     });
   });
 
+  describe('hostile content', () => {
+    const TIME_LIMIT_MS = 3_000;
+    const SIZE = 256 * 1024;
+    const fill = (part: string, size: number) =>
+      part.repeat(size / part.length);
+    const queryKeys = (count: number) =>
+      Array.from({ length: count }, (_, i) => `k${i}=1`).join('&');
+    const longImages: [string, string][] = [
+      ['nested URLs', fill('https://a.example/?u=', SIZE)],
+      ['many query keys', `https://a.example/?${queryKeys(20_000)}`],
+    ];
+
+    const processWithin = async (source: Source, url: string) => {
+      sourceRepo.findOne.mockResolvedValueOnce(source);
+      const start = performance.now();
+      await processor.process(job({ sourceId: source.id, url }));
+      expect(performance.now() - start).toBeLessThan(TIME_LIMIT_MS);
+      return articleRepo.save.mock.calls[0][0] as Article;
+    };
+
+    const processFeed = async (description: string) => {
+      const Parser = jest.requireActual('rss-parser');
+      parseStringMock.mockImplementationOnce((xml: string) =>
+        new Parser().parseString(xml),
+      );
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          `<rss version="2.0"><channel><item><title>A</title><link>https://feed.example/a</link><description><![CDATA[${description}]]></description></item></channel></rss>`,
+        ),
+      );
+      return processWithin(rssSource, rssSource.url);
+    };
+
+    it('saves an item whose tags are never closed', async () => {
+      const saved = await processFeed(`Text ${fill('<img ', SIZE)}`);
+      expect(saved.content).toMatch(/^Text <img/);
+    });
+
+    it.each(longImages)('drops an image with %s', async (_name, image) => {
+      const saved = await processFeed(`Text <img src="${image}">`);
+      expect(saved.content).toBe('Text');
+      expect(saved.imageUrl).toBeNull();
+    });
+
+    it.each(longImages)('drops an og:image with %s', async (_name, image) => {
+      safeFetchMock.mockImplementation(async (url: string) =>
+        feedResponse(
+          url === 'https://feed.example/a'
+            ? `<meta property="og:image" content="${image.slice(0, 200_000)}">`
+            : '',
+        ),
+      );
+      expect((await processFeed('Text')).imageUrl).toBeNull();
+    });
+
+    it.each(longImages)('drops an API image with %s', async (_name, image) => {
+      const url = 'https://api.example/items';
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse(
+          JSON.stringify([
+            {
+              title: 'A',
+              url: 'https://api.example/a',
+              content: fill('<', SIZE),
+              image,
+            },
+          ]),
+        ),
+      );
+      const saved = await processWithin(
+        {
+          ...rssSource,
+          id: 'api-1',
+          url,
+          type: 'API' as any,
+          apiConfig: {},
+        } as unknown as Source,
+        url,
+      );
+      expect(saved.imageUrl).toBeNull();
+    });
+  });
+
   describe('SourceType.API mode', () => {
     it('fetches JSON via safeFetch with decrypted headers, POST body, and dot-path/urlTemplate mapping', async () => {
       const apiSource = {

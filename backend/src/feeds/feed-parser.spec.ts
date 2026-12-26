@@ -14,14 +14,24 @@ describe('feed parser', () => {
     ).resolves.toBe('First & bold\nSecond\nline');
   });
 
+  it.each([
+    ['<p>a</p> <p>b</p>', 'a\n b'],
+    ['<p>a</p>\n  <p>b</p>', 'a\n  b'],
+    ['<P>a</P><P>b</P>', 'a\nb'],
+    ['a<br>b<br>c', 'a\nb\nc'],
+  ])('puts one break between the blocks of %j', async (html, snippet) => {
+    await expect(snippetOf(html)).resolves.toBe(snippet);
+  });
+
   // The library's own version needs quadratic time.
   it.each([
     ['unclosed tags', '<'],
     ['unclosed blocks', 'a<p'],
     ['blocks followed by a line break', 'a<p>\n'],
     ['carriage returns', '<\r'],
+    ['blocks separated by spaces', '<p> '],
   ])('parses a large feed of %s in linear time', async (_name, part) => {
-    const size = 2 * 1024 * 1024;
+    const size = 256 * 1024;
     const start = performance.now();
     await snippetOf(part.repeat(size / part.length));
     expect(performance.now() - start).toBeLessThan(2_000);

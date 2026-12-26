@@ -10,19 +10,19 @@ const BLOCK_TAG = /^<\/?(?:h|br|p|ul|ol|li|blockquote|section|table|tr|div)/i;
  * unclosed tags, and has no option to skip it.
  */
 utils.stripHtml = (html: string): string => {
-  let lastBreakEnd = -1;
+  let lastBlockEnd = -1;
   return replaceTags(html, (tag, offset) => {
+    if (!BLOCK_TAG.test(tag)) return '';
     const end = offset + tag.length;
+    const followsBlock =
+      lastBlockEnd >= 0 && !html.slice(lastBlockEnd, offset).trim();
+    lastBlockEnd = end;
     const betweenText =
       offset > 0 &&
       end < html.length &&
       html[offset - 1] !== '\n' &&
       html[end] !== '\n';
-    if (!betweenText || offset === lastBreakEnd || !BLOCK_TAG.test(tag)) {
-      return '';
-    }
-    lastBreakEnd = end;
-    return '\n';
+    return betweenText && !followsBlock ? '\n' : '';
   });
 };
 
