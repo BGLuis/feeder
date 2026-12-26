@@ -293,6 +293,25 @@ describe('OpmlService', () => {
     expect(store.queue.add).toHaveBeenCalledTimes(1);
   });
 
+  it('does not make a new feed wait for the fetches that known feeds skip', async () => {
+    await store.feeds.subscribe('bia', { url: 'https://known.example/rss' });
+    const [{ source }] = await store.feeds.findAll('bia');
+    source.lastFetchAt = new Date();
+    store.queue.add.mockClear();
+
+    await store.opml.importFeeds(
+      'ana',
+      file(
+        outline('https://known.example/rss') +
+          outline('https://new.example/rss'),
+      ),
+    );
+
+    expect(store.queue.add.mock.calls.map((call) => call[2])).toEqual([
+      { delay: 0 },
+    ]);
+  });
+
   it('shortens a name that is too long instead of rejecting the feed', async () => {
     const result = await store.opml.importFeeds(
       'ana',

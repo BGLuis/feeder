@@ -125,18 +125,13 @@ export class OpmlService {
       }
     }
 
+    let queued = 0;
+    const nextFetchDelay = () => queued++ * FETCH_SPACING_MS;
     for (let i = 0; i < accepted.length; i += SUBSCRIBE_CONCURRENCY) {
       await Promise.all(
         accepted
           .slice(i, i + SUBSCRIBE_CONCURRENCY)
-          .map((dto, offset) =>
-            this.subscribe(
-              userId,
-              dto,
-              (i + offset) * FETCH_SPACING_MS,
-              result,
-            ),
-          ),
+          .map((dto) => this.subscribe(userId, dto, nextFetchDelay, result)),
       );
     }
     return result;
@@ -145,11 +140,11 @@ export class OpmlService {
   private async subscribe(
     userId: string,
     dto: SubscribeDto,
-    fetchDelayMs: number,
+    nextFetchDelay: () => number,
     result: OpmlImportResult,
   ) {
     try {
-      await this.feedsService.subscribe(userId, dto, fetchDelayMs);
+      await this.feedsService.subscribe(userId, dto, nextFetchDelay);
       result.imported++;
     } catch (err) {
       if (err instanceof ConflictException) {

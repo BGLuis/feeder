@@ -59,7 +59,11 @@ export class FeedsService {
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
-  async subscribe(userId: string, data: SubscribeDto, fetchDelayMs?: number) {
+  async subscribe(
+    userId: string,
+    data: SubscribeDto,
+    nextFetchDelay?: () => number,
+  ) {
     const resolvedName = data.name?.trim() || this.deriveSourceName(data.url);
     const resolvedType = this.resolveSourceType(data);
     const preparedApiConfig = this.prepareApiConfig(data.apiConfig);
@@ -73,6 +77,11 @@ export class FeedsService {
         where: { url: data.url, isPrivate: false },
       });
     }
+
+    // A fetch that finds nothing new counts as a miss and pushes the next one
+    // back for every subscriber, so a bulk import leaves known feeds alone.
+    const needsFetch = !nextFetchDelay || !source?.lastFetchAt;
+    const fetchDelayMs = needsFetch ? nextFetchDelay?.() : undefined;
 
     if (!source) {
       source = new Source();
@@ -128,9 +137,7 @@ export class FeedsService {
       throw err;
     }
 
-    // A fetch that finds nothing new counts as a miss and pushes the next one
-    // back for every subscriber, so a bulk import leaves known feeds alone.
-    if (fetchDelayMs === undefined || !source.lastFetchAt) {
+    if (needsFetch) {
       await this.enqueueFetch(source, encryptedState, fetchDelayMs);
     }
 
