@@ -444,7 +444,7 @@ export class ScraperProcessor
       await this.handleFetchFailure(source, errorMessage, isFinalAttempt);
 
       if (timedOut) {
-        throw new Error(errorMessage);
+        throw new Error(errorMessage, { cause: error });
       }
       throw error;
     } finally {
@@ -750,6 +750,7 @@ export class ScraperProcessor
     } catch (err) {
       throw new Error(
         `API ${url} returned invalid JSON: ${(err as Error).message}`,
+        { cause: err },
       );
     }
 
@@ -1002,7 +1003,7 @@ export class ScraperProcessor
     signal: AbortSignal,
     savedArticles?: Article[],
   ): Promise<Article[]> {
-    let results: any[] = [];
+    let results: any[];
     try {
       const evaluation = page.evaluate(
         `(async () => { ${source.selectors.script} })()`,

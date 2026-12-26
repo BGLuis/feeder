@@ -51,7 +51,7 @@ export class SearchFieldComponent {
 
   inputClasses() {
     const shape = this.pill() ? 'h-9 rounded-full' : 'h-10 rounded-lg';
-    return `w-full pl-9 pr-9 ${shape} border border-border-default bg-bg-surface text-text-primary placeholder:text-text-tertiary text-[13px] transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
+    return `w-full pl-9 pr-9 ${shape} border border-border-default bg-bg-surface text-text-primary placeholder:text-text-tertiary text-[13px] transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-hidden focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
   }
 
   clear() {

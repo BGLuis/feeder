@@ -37,7 +37,7 @@ function loadOptionalModule(relativePath: string, exportName: string): any[] {
     ConfigModule.forRoot({
       isGlobal: true,
       validationSchema: envValidationSchema,
-      validationOptions: { abortEarly: false },
+      validationOptions: { libraryOptions: { abortEarly: false } },
     }),
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     TypeOrmModule.forRootAsync({

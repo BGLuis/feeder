@@ -6,7 +6,7 @@ import { authInterceptor } from './auth.interceptor';
 import { AuthService } from './auth.service';
 
 const mockStorage: Record<string, string> = {};
-globalThis.localStorage = {
+vi.stubGlobal('localStorage', {
   getItem: (k: string) => mockStorage[k] || null,
   setItem: (k: string, v: string) => {
     mockStorage[k] = v;
@@ -17,7 +17,7 @@ globalThis.localStorage = {
   clear: () => {
     Object.keys(mockStorage).forEach((k) => delete mockStorage[k]);
   },
-} as any;
+});
 
 describe('authInterceptor', () => {
   let http: HttpClient;

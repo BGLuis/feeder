@@ -30,7 +30,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
       class="relative rounded-2xl border border-border-default bg-bg-surface px-6 py-5 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group"
     >
       <span
-        class="absolute left-[-1px] top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
+        class="absolute -left-px top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
         [class.scale-y-0]="isRead()"
         [class.scale-y-100]="!isRead()"
       ></span>

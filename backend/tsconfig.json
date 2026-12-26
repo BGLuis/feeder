@@ -14,19 +14,21 @@
     "sourceMap": true,
     "paths": {
       "@/*": [
-        "src/*"
+        "./src/*"
       ],
       "@common/*": [
-        "src/common/*"
+        "./src/common/*"
       ],
       "@logging/*": [
-        "src/logging/*"
+        "./src/logging/*"
       ]
     },
+    "rootDir": ".",
     "outDir": "./dist",
-    "baseUrl": "./",
+    "types": ["node", "jest"],
     "incremental": true,
     "skipLibCheck": true,
+    "strict": false,
     "strictNullChecks": true,
     "forceConsistentCasingInFileNames": true,
     "noImplicitAny": true,

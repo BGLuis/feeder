@@ -43,7 +43,7 @@ describe('ssrf-guard', () => {
       const c = new SafeUrlConstraint();
       expect(c.validate('https://example.com')).toBe(true);
       expect(c.validate('http://10.0.0.1')).toBe(false);
-      expect(c.validate(123 as any)).toBe(false);
+      expect(c.validate(123)).toBe(false);
     });
   });
 

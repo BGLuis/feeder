@@ -41,6 +41,6 @@ export class SelectComponent {
 
   selectClasses() {
     const sizeCls = this.size() === 'lg' ? 'h-12 text-base' : 'h-10 text-sm';
-    return `w-full appearance-none rounded-lg border border-border-default bg-bg-field px-3 py-2 pr-9 ${sizeCls} text-text-primary transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
+    return `w-full appearance-none rounded-lg border border-border-default bg-bg-field px-3 py-2 pr-9 ${sizeCls} text-text-primary transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-hidden focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
   }
 }

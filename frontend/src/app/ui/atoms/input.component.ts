@@ -149,7 +149,7 @@ export class InputComponent implements ControlValueAccessor {
       stateCls =
         'bg-bg-field border-border-danger shadow-focus-ring-danger focus:border-border-danger focus:shadow-focus-ring-danger';
     }
-    return `w-full rounded-lg border text-text-primary placeholder:text-text-tertiary transition-colors focus:outline-none ${sizeCls} ${paddingCls} ${fontCls} ${stateCls}`;
+    return `w-full rounded-lg border text-text-primary placeholder:text-text-tertiary transition-colors focus:outline-hidden ${sizeCls} ${paddingCls} ${fontCls} ${stateCls}`;
   });
 
   onInput(e: Event) {

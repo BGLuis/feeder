@@ -404,7 +404,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
               "
               (blur)="addEditTag(editTagsInput.value); editTagsInput.value = ''; editTagSearch.set('')"
               [placeholder]="'DASHBOARD.ADD_TAG_PLACEHOLDER' | translate"
-              class="flex-1 min-w-[100px] bg-transparent border-none focus:outline-none text-text-primary placeholder:text-text-tertiary text-sm px-1 py-0.5"
+              class="flex-1 min-w-[100px] bg-transparent border-none focus:outline-hidden text-text-primary placeholder:text-text-tertiary text-sm px-1 py-0.5"
             />
           </div>
           @if (filteredEditSuggestedTags().length > 0) {
@@ -460,7 +460,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
               id="edit-feed-delivery-mode"
               [value]="editDeliveryMode()"
               (change)="onEditDeliveryModeChange($event)"
-              class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors"
+              class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring transition-colors"
             >
               <option value="INDIVIDUAL">{{ 'DASHBOARD.DELIVERY_INDIVIDUAL' | translate }}</option>
               <option value="DIGEST">{{ 'DASHBOARD.DELIVERY_DIGEST' | translate }}</option>
