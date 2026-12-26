@@ -33,8 +33,14 @@ jest.mock('../common/net/ssrf-guard', () => {
   };
 });
 
-function feedResponse(xml = '<rss/>') {
-  return { ok: true, status: 200, arrayBuffer: async () => Buffer.from(xml) };
+function feedResponse(xml = '<rss/>', headers: Record<string, string> = {}) {
+  return {
+    ok: true,
+    status: 200,
+    url: 'https://feed.example/rss',
+    headers: new Headers(headers),
+    arrayBuffer: async () => Buffer.from(xml),
+  };
 }
 
 describe('ScraperProcessor', () => {
@@ -60,12 +66,16 @@ describe('ScraperProcessor', () => {
     consecutiveMisses: 0,
     lastError: null,
     lastErrorAt: null,
+    etag: null,
+    lastModified: null,
   } as unknown as Source;
 
   beforeEach(async () => {
     rssSource.consecutiveMisses = 0;
     rssSource.lastError = null;
     rssSource.lastErrorAt = null;
+    rssSource.etag = null;
+    rssSource.lastModified = null;
 
     assertUrlAllowedMock.mockResolvedValue(new URL(rssSource.url));
     safeFetchMock.mockResolvedValue(feedResponse());
@@ -798,6 +808,72 @@ describe('ScraperProcessor', () => {
       );
     });
 
+    describe('payload template', () => {
+      const dispatchWith = async (payloadTemplate: string) => {
+        parseStringMock.mockResolvedValue({
+          items: [
+            {
+              title: 'Say "hi"',
+              link: 'https://feed.example/a',
+              content: 'line one\nline two',
+              enclosure: {
+                url: 'https://feed.example/a.jpg',
+                type: 'image/jpeg',
+              },
+            },
+          ],
+        });
+        subRepo.find.mockResolvedValue([{ user: { id: 'u1' }, tags: [] }]);
+        webhookQb.getMany.mockResolvedValue([
+          {
+            id: 'w1',
+            url: 'https://hook.example',
+            secret: 's'.repeat(16),
+            triggerType: 'ALL',
+            user: { id: 'u1' },
+            payloadTemplate,
+          },
+        ]);
+        await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+      };
+
+      it('fills every placeholder of a custom template with the escaped article values', async () => {
+        await dispatchWith(
+          '{"t":"{{item.title}}","u":"{{item.url}}","c":"{{item.content}}","i":"{{item.imageUrl}}","f":"{{feed.name}}","again":"{{item.title}}"}',
+        );
+
+        expect(webhooksQueue.add).toHaveBeenCalledTimes(1);
+        expect(webhooksQueue.add.mock.calls[0][1].payload).toEqual({
+          t: 'Say "hi"',
+          u: 'https://feed.example/a',
+          c: 'line one\nline two',
+          i: 'https://feed.example/a.jpg',
+          f: rssSource.name,
+          again: 'Say "hi"',
+        });
+      });
+
+      it('sends the default payload when the webhook has no template', async () => {
+        await dispatchWith('');
+
+        expect(webhooksQueue.add.mock.calls[0][1].payload).toEqual({
+          event: 'new_article',
+          feed: rssSource.name,
+          article: {
+            title: 'Say "hi"',
+            url: 'https://feed.example/a',
+            image: 'https://feed.example/a.jpg',
+          },
+        });
+      });
+
+      it('skips a webhook whose template is not valid JSON', async () => {
+        await dispatchWith('{"t": {{item.title}}');
+
+        expect(webhooksQueue.add).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not fan out to webhooks whose owner is not a subscriber', async () => {
       parseStringMock.mockResolvedValue({
         items: [{ title: 'T', link: 'https://feed.example/a' }],
@@ -1266,5 +1342,269 @@ describe('ScraperProcessor', () => {
       expect(alertsService.evaluateForArticle).toHaveBeenCalledTimes(1);
       expect(alertsService.createNotification).not.toHaveBeenCalled();
     });
+  });
+
+  describe('issue #32: conditional GET', () => {
+    const LAST_MODIFIED = 'Wed, 21 Oct 2026 07:28:00 GMT';
+    const notModified = () => ({
+      ok: false,
+      status: 304,
+      url: rssSource.url,
+      headers: new Headers(),
+    });
+
+    // The database row: a run only sees what earlier runs really persisted.
+    let row: Source;
+
+    beforeEach(() => {
+      row = { ...rssSource, deliveryMode: 'INDIVIDUAL' } as Source;
+      sourceRepo.findOne.mockImplementation(() => Promise.resolve({ ...row }));
+      sourceRepo.update.mockImplementation(
+        (criteria: string | Partial<Source>, values: Partial<Source>) => {
+          const matches =
+            typeof criteria === 'string' ||
+            Object.entries(criteria).every(
+              ([key, value]) => row[key as keyof Source] === value,
+            );
+          if (matches) Object.assign(row, values);
+          return Promise.resolve({ affected: matches ? 1 : 0 });
+        },
+      );
+    });
+
+    const fetchFeed = () =>
+      processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+    const sentHeaders = (call: number): Record<string, string> =>
+      safeFetchMock.mock.calls[call][1].headers;
+
+    it.each(['INDIVIDUAL', 'DIGEST', 'NOTICE'])(
+      'treats a 304 as a miss without parsing the feed (%s)',
+      async (deliveryMode) => {
+        Object.assign(row, { deliveryMode, etag: '"v1"' });
+        safeFetchMock.mockResolvedValueOnce(notModified());
+
+        await expect(fetchFeed()).resolves.toEqual({ newArticles: 0 });
+
+        expect(parseStringMock).not.toHaveBeenCalled();
+        expect(articleRepo.save).not.toHaveBeenCalled();
+        expect(row.consecutiveMisses).toBe(1);
+        expect(row.nextFetchAt.getTime()).toBeGreaterThan(Date.now());
+        expect(row.etag).toBe('"v1"');
+      },
+    );
+
+    it('reports a 304 that answers an unconditional request as a failure', async () => {
+      safeFetchMock.mockResolvedValueOnce(notModified());
+
+      await expect(fetchFeed()).rejects.toThrow('responded 304');
+
+      expect(row.lastError).toContain('responded 304');
+    });
+
+    it('reports a 304 of a redirect target as a failure', async () => {
+      row.etag = '"v1"';
+      safeFetchMock.mockResolvedValueOnce({
+        ...notModified(),
+        url: 'https://elsewhere.example/rss',
+      });
+
+      await expect(fetchFeed()).rejects.toThrow('responded 304');
+
+      expect(row.lastError).toContain('responded 304');
+    });
+
+    it('stores the validators of a source URL with a fragment', async () => {
+      row.url = `${rssSource.url}#news`;
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', { etag: '"v1"' }),
+      );
+
+      await processor.process(job({ sourceId: 'src-1', url: row.url }));
+
+      expect(row.etag).toBe('"v1"');
+    });
+
+    it('clears an earlier error on a 304', async () => {
+      Object.assign(row, {
+        etag: '"v1"',
+        lastError: 'boom',
+        lastErrorAt: new Date(),
+      });
+      safeFetchMock.mockResolvedValueOnce(notModified());
+
+      await fetchFeed();
+
+      expect(row.lastError).toBeNull();
+      expect(row.lastErrorAt).toBeNull();
+    });
+
+    it('stores the validators of a 200 and sends them back unchanged', async () => {
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', {
+          etag: 'W/"v1"',
+          'last-modified': LAST_MODIFIED,
+        }),
+      );
+
+      await fetchFeed();
+      await fetchFeed();
+
+      expect(sentHeaders(0)).not.toHaveProperty('If-None-Match');
+      expect(sentHeaders(0)).not.toHaveProperty('If-Modified-Since');
+      expect(sentHeaders(1)).toMatchObject({
+        'If-None-Match': 'W/"v1"',
+        'If-Modified-Since': LAST_MODIFIED,
+      });
+    });
+
+    it('forgets the validators when a 200 no longer carries them', async () => {
+      Object.assign(row, { etag: '"v1"', lastModified: LAST_MODIFIED });
+
+      await fetchFeed();
+
+      expect(row.etag).toBeNull();
+      expect(row.lastModified).toBeNull();
+    });
+
+    it('drops a validator that does not fit its column and keeps the other', async () => {
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', {
+          etag: `"${'x'.repeat(254)}"`,
+          'last-modified': LAST_MODIFIED,
+        }),
+      );
+
+      await fetchFeed();
+
+      expect(row.etag).toBeNull();
+      expect(row.lastModified).toBe(LAST_MODIFIED);
+      expect(row.lastError).toBeNull();
+    });
+
+    it('does not store the validators of a redirect target', async () => {
+      safeFetchMock.mockResolvedValueOnce({
+        ...feedResponse('<rss/>', { etag: '"other"' }),
+        url: 'https://elsewhere.example/rss',
+      });
+
+      await fetchFeed();
+
+      expect(row.etag).toBeNull();
+    });
+
+    it('does not store the validators of a URL the source had when the job was queued', async () => {
+      row.url = 'https://feed.example/new';
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', { etag: '"old"' }),
+      );
+
+      await fetchFeed();
+
+      expect(row.etag).toBeNull();
+    });
+
+    it('fetches in full again when an item could not be saved', async () => {
+      row.etag = '"v1"';
+      parseStringMock.mockResolvedValue({
+        items: [
+          { title: 'A', link: 'https://feed.example/a' },
+          { title: 'B', link: 'https://feed.example/b' },
+        ],
+      });
+      articleRepo.save.mockRejectedValueOnce(new Error('Lock wait timeout'));
+      safeFetchMock.mockImplementation((url: string) =>
+        Promise.resolve(
+          url === rssSource.url
+            ? feedResponse('<rss/>', { etag: '"v2"' })
+            : { ok: false, status: 404 },
+        ),
+      );
+
+      await fetchFeed();
+      expect(row.etag).toBeNull();
+
+      safeFetchMock.mockClear();
+      await fetchFeed();
+      expect(sentHeaders(0)).not.toHaveProperty('If-None-Match');
+      expect(row.etag).toBe('"v2"');
+    });
+
+    it('keeps the validators when the save only hit an existing article', async () => {
+      parseStringMock.mockResolvedValue({
+        items: [{ title: 'A', link: 'https://feed.example/a' }],
+      });
+      articleRepo.save.mockRejectedValueOnce({ code: 'ER_DUP_ENTRY' });
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', { etag: '"v1"' }),
+      );
+
+      await fetchFeed();
+
+      expect(row.etag).toBe('"v1"');
+    });
+
+    it.each([
+      ['parsing', () => parseStringMock.mockRejectedValueOnce(new Error('x'))],
+      [
+        'a post-save hook',
+        () => {
+          parseStringMock.mockResolvedValueOnce({
+            items: [{ title: 'A', link: 'https://feed.example/a' }],
+          });
+          subRepo.find.mockRejectedValueOnce(new Error('x'));
+        },
+      ],
+    ])('does not store the validators when %s fails', async (_name, fail) => {
+      fail();
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', { etag: '"v1"' }),
+      );
+
+      await expect(fetchFeed()).rejects.toThrow('x');
+
+      expect(row.etag).toBeNull();
+    });
+
+    it('does not store the validators when the job times out', async () => {
+      jest.useFakeTimers();
+      try {
+        parseStringMock.mockResolvedValueOnce({
+          items: [{ title: 'A', link: 'https://feed.example/a' }],
+        });
+        articleRepo.save.mockImplementationOnce(() => new Promise(() => {}));
+        safeFetchMock.mockResolvedValueOnce(
+          feedResponse('<rss/>', { etag: '"v1"' }),
+        );
+
+        const promise = fetchFeed();
+        promise.catch(() => undefined);
+        await jest.advanceTimersByTimeAsync(95_000);
+
+        await expect(promise).rejects.toThrow(/timed out/);
+        expect(row.etag).toBeNull();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it.each([
+      { url: 'https://feed.example/other' },
+      { deliveryMode: 'NOTICE' },
+    ])(
+      'does not store the validators when the source was edited meanwhile: %j',
+      async (edit) => {
+        parseStringMock.mockImplementationOnce(() => {
+          Object.assign(row, edit);
+          return Promise.resolve({ items: [] });
+        });
+        safeFetchMock.mockResolvedValueOnce(
+          feedResponse('<rss/>', { etag: '"v1"' }),
+        );
+
+        await fetchFeed();
+
+        expect(row.etag).toBeNull();
+      },
+    );
   });
 });

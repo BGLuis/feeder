@@ -105,6 +105,34 @@ describe('authInterceptor', () => {
     expect(navigateSpy).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['POST', '/api/auth/password'],
+    ['DELETE', '/api/auth/me'],
+  ])('keeps the session when %s %s refuses the re-authentication', (method, url) => {
+    localStorage.setItem('access_token', 'my-token');
+    const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    http.request(method, url).subscribe({ next: () => {}, error: () => {} });
+    httpMock.expectOne(url).flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+    expect(localStorage.getItem('access_token')).toBe('my-token');
+    expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['GET', '/api/auth/me'],
+    ['GET', '/api/auth/password-policy'],
+    ['DELETE', '/api/auth/me/avatar'],
+  ])('still ends the session on a 401 from %s %s', (method, url) => {
+    localStorage.setItem('access_token', 'my-token');
+    vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    http.request(method, url).subscribe({ next: () => {}, error: () => {} });
+    httpMock.expectOne(url).flush('Unauthorized', { status: 401, statusText: 'Unauthorized' });
+
+    expect(localStorage.getItem('access_token')).toBeNull();
+  });
+
   it('does not nest returnUrl if already on /login or /login?returnUrl=...', () => {
     const navigateSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     Object.defineProperty(router, 'url', { value: '/login?returnUrl=%2Freader', configurable: true });

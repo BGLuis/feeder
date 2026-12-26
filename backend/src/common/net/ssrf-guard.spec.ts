@@ -3,6 +3,7 @@ import {
   assertUrlAllowed,
   isBlockedIp,
   isSyntacticallySafeUrl,
+  safeFetch,
   SafeUrlConstraint,
   SsrfBlockedError,
 } from './ssrf-guard';
@@ -35,6 +36,15 @@ describe('ssrf-guard', () => {
       expect(isSyntacticallySafeUrl('http://127.0.0.1/x')).toBe(false);
       expect(isSyntacticallySafeUrl('http://169.254.169.254/')).toBe(false);
       expect(isSyntacticallySafeUrl('https://example.com/feed.xml')).toBe(true);
+    });
+
+    it('rejects a very long host before the slow conversion to ASCII', () => {
+      const host = Array.from({ length: 150_000 }, (_, i) =>
+        String.fromCharCode(0x4e00 + (i % 20_000)),
+      ).join('');
+      const start = performance.now();
+      expect(isSyntacticallySafeUrl(`https://${host}.example/`)).toBe(false);
+      expect(performance.now() - start).toBeLessThan(200);
     });
   });
 
@@ -82,6 +92,43 @@ describe('ssrf-guard', () => {
       await expect(
         assertUrlAllowed('ftp://example.com'),
       ).rejects.toBeInstanceOf(SsrfBlockedError);
+    });
+  });
+
+  describe('safeFetch', () => {
+    afterEach(() => jest.restoreAllMocks());
+
+    it('sends cache validators only to the URL they belong to', async () => {
+      const fetchSpy = jest
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 301,
+            headers: { location: 'http://new.example/rss' },
+          }),
+        )
+        .mockResolvedValueOnce(new Response('<rss/>'));
+
+      await safeFetch(
+        'http://old.example/rss',
+        {
+          headers: {
+            accept: 'text/xml',
+            'If-None-Match': '"v1"',
+            'If-Modified-Since': 'Wed, 21 Oct 2026 07:28:00 GMT',
+          },
+        },
+        'old.example,new.example',
+      );
+
+      const [first, second] = fetchSpy.mock.calls.map(
+        ([, init]) => new Headers(init?.headers),
+      );
+      expect(first.get('if-none-match')).toBe('"v1"');
+      expect(first.get('if-modified-since')).not.toBeNull();
+      expect(second.get('if-none-match')).toBeNull();
+      expect(second.get('if-modified-since')).toBeNull();
+      expect(second.get('accept')).toBe('text/xml');
     });
   });
 });

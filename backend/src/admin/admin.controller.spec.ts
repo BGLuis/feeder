@@ -48,6 +48,7 @@ describe('AdminController', () => {
         },
         recentLogs: [],
       }),
+      getFailingSources: jest.fn().mockResolvedValue([]),
       fetchAllActiveSources: jest.fn().mockResolvedValue({ queuedCount: 3 }),
       pruneDormantSources: jest.fn().mockResolvedValue({ deletedCount: 2 }),
     };
@@ -83,6 +84,9 @@ describe('AdminController', () => {
   it('forbids non-admin users with 403', async () => {
     currentUserRole = UserRole.USER;
     await request(app.getHttpServer()).get('/admin/overview').expect(403);
+    await request(app.getHttpServer())
+      .get('/admin/sources/failing')
+      .expect(403);
     await request(app.getHttpServer()).post('/admin/fetch-all').expect(403);
     await request(app.getHttpServer())
       .delete('/admin/dormant-sources')

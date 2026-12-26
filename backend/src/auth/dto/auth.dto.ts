@@ -60,6 +60,28 @@ export class PasskeyRegistrationVerifyDto {
   clientResponse: Record<string, any>;
 }
 
+export class ChangePasswordDto {
+  @IsString()
+  @MaxLength(128)
+  current: string;
+
+  @IsString()
+  @MinLength(10)
+  @MaxLength(128)
+  next: string;
+}
+
+export class DeleteAccountDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  password?: string;
+
+  @IsOptional()
+  @IsObject()
+  clientResponse?: Record<string, any>;
+}
+
 export class UpdateProfileDto {
   @IsOptional()
   @IsString()

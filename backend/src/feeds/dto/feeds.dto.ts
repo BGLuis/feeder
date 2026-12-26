@@ -267,6 +267,12 @@ export class TestSourceDto {
   authStorageState?: string;
 }
 
+export class DiscoverFeedsDto {
+  @IsSafeUrl()
+  @MaxLength(2048)
+  url: string;
+}
+
 export class ListArticlesQueryDto {
   @IsOptional()
   @IsIn(['all', 'unread', 'saved', 'for_you'])

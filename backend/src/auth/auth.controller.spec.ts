@@ -4,10 +4,12 @@ import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test } from '@nestjs/testing';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { User } from './entities/user.entity';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { JwtStrategy } from './jwt.strategy';
 
@@ -27,6 +29,8 @@ describe('AuthController passkey routes', () => {
       .fn()
       .mockResolvedValue([{ id: 'p-1', credentialID: 'c-1', transports: [] }]),
     deletePasskey: jest.fn().mockResolvedValue({ deleted: true }),
+    changePassword: jest.fn().mockResolvedValue({ message: 'ok' }),
+    deleteAccount: jest.fn().mockResolvedValue({ deleted: true }),
   };
 
   beforeAll(async () => {
@@ -36,6 +40,13 @@ describe('AuthController passkey routes', () => {
       providers: [
         JwtStrategy,
         { provide: AuthService, useValue: authService },
+        {
+          provide: getRepositoryToken(User),
+          useValue: {
+            findOne: () =>
+              Promise.resolve({ id: 'session-user', email: 'session@b.com' }),
+          },
+        },
         {
           provide: ConfigService,
           useValue: { getOrThrow: () => JWT_SECRET, get: () => JWT_SECRET },
@@ -184,6 +195,28 @@ describe('AuthController passkey routes', () => {
     expect(authService.deletePasskey).toHaveBeenCalledWith(
       'session-user',
       passkeyId,
+    );
+  });
+
+  it('holds a new password to the register rules', async () => {
+    const change = (body: object) =>
+      request(app.getHttpServer())
+        .post('/auth/password')
+        .set('Authorization', `Bearer ${token}`)
+        .send(body);
+
+    await change({ current: 'old-password' }).expect(400);
+    await change({ current: 'old-password', next: 'a'.repeat(9) }).expect(400);
+    await change({ current: 'old-password', next: 'a'.repeat(129) }).expect(
+      400,
+    );
+    expect(authService.changePassword).not.toHaveBeenCalled();
+
+    await change({ current: 'old-password', next: 'a'.repeat(10) }).expect(201);
+    expect(authService.changePassword).toHaveBeenCalledWith(
+      'session-user',
+      'old-password',
+      'a'.repeat(10),
     );
   });
 });
