@@ -26,4 +26,30 @@ utils.stripHtml = (html: string): string => {
   });
 };
 
-export = Parser;
+const MAX_DECLARATION_LENGTH = 2_000;
+const DECLARATION = /<\s*!(?!--|\[CDATA\[|DOCTYPE)/i;
+
+/** The XML tokenizer reads a declaration again for each of its characters. */
+function hasOversizedDeclaration(xml: string): boolean {
+  return xml.split('>').some((part) => {
+    if (part.length <= MAX_DECLARATION_LENGTH) return false;
+    const start = part.search(DECLARATION);
+    return start >= 0 && part.length - start > MAX_DECLARATION_LENGTH;
+  });
+}
+
+class FeedParser<
+  T = Record<string, any>,
+  U = Record<string, any>,
+> extends Parser<T, U> {
+  override parseString(
+    ...[xml, callback]: Parameters<Parser<T, U>['parseString']>
+  ): ReturnType<Parser<T, U>['parseString']> {
+    if (hasOversizedDeclaration(xml)) {
+      return Promise.reject(new Error('Feed has an oversized declaration.'));
+    }
+    return super.parseString(xml, callback);
+  }
+}
+
+export = FeedParser;

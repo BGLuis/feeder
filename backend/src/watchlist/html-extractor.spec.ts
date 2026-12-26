@@ -56,6 +56,12 @@ describe('extractTextFromHtml', () => {
     }
   });
 
+  it('reads a page of nested matches full of codes that do not exist', () => {
+    const html =
+      '<div>'.repeat(511) + '&#x110000;<'.repeat((3.5 * 1024 * 1024) / 11);
+    expect(extractTextFromHtml(`${html}<i>`, 'div')).toBe('');
+  });
+
   it('stops reading nested matches again when they hold no text', () => {
     const html = '<b>'.repeat((3 * 1024 * 1024) / 3);
     const start = performance.now();

@@ -36,4 +36,34 @@ describe('feed parser', () => {
     await snippetOf(part.repeat(size / part.length));
     expect(performance.now() - start).toBeLessThan(2_000);
   });
+
+  const parse = (xml: string) => new Parser().parseString(xml);
+  const channel = (content: string) =>
+    `<rss version="2.0"><channel>${content}<title>t</title></channel></rss>`;
+
+  it.each([
+    ['one declaration', `<!${'a'.repeat(128 * 1024)}>`],
+    ['spaces before it', `< \n!${'a'.repeat(128 * 1024)}>`],
+    ['many declarations', `<!${'a'.repeat(40 * 1024)}>`.repeat(20)],
+    ['a declaration that never ends', `<!${'a'.repeat(128 * 1024)}`],
+    [
+      'a comment opener in an attribute',
+      `<a b="<!--"/><!${'a'.repeat(9_000)}>`,
+    ],
+  ])('refuses a feed with an oversized declaration: %s', async (_name, xml) => {
+    const start = performance.now();
+    await expect(parse(channel(xml))).rejects.toThrow('oversized declaration');
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
+  it.each([
+    ['a doctype', `<!DOCTYPE rss [<!ENTITY a "b">]>${channel('')}`],
+    ['a long doctype', `<!doctype rss "${'a'.repeat(9_000)}">${channel('')}`],
+    ['a long comment', channel(`<!--${'a'.repeat(9_000)}-->`)],
+    ['long CDATA', channel(`<link><![CDATA[${'a'.repeat(9_000)}]]></link>`)],
+    ['a short declaration', channel('<!note>')],
+    ['a control character', channel('<link>&#11;</link>')],
+  ])('still reads a feed with %s', async (_name, xml) => {
+    await expect(parse(xml)).resolves.toMatchObject({ title: 't' });
+  });
 });

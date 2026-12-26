@@ -111,6 +111,11 @@ function removeComments(html: string): string {
   return html.slice(0, end).replace(/<!--[\s\S]*?-->/g, '') + html.slice(end);
 }
 
+/** An empty part would escape the limit on the text read. */
+function addText(node: HtmlNode, text: string) {
+  if (text) node.textParts.push(text);
+}
+
 function parseHtmlTree(html: string): HtmlNode {
   const cleaned = removeElements(removeComments(html), SKIP_TAGS);
   const lastTagEnd = cleaned.lastIndexOf('>') + 1;
@@ -133,7 +138,7 @@ function parseHtmlTree(html: string): HtmlNode {
   ) {
     const [, isClose, rawTag, rawAttrs, text] = match;
     if (text !== undefined) {
-      stack[stack.length - 1].textParts.push(decodeHtmlEntities(text));
+      addText(stack[stack.length - 1], decodeHtmlEntities(text));
       continue;
     }
 
@@ -171,7 +176,8 @@ function parseHtmlTree(html: string): HtmlNode {
   }
   if (tokenRegex.lastIndex < cleaned.length) {
     const rest = cleaned.slice(tokenRegex.lastIndex);
-    stack[stack.length - 1].textParts.push(
+    addText(
+      stack[stack.length - 1],
       decodeHtmlEntities(rest.replace(/</g, '')),
     );
   }
