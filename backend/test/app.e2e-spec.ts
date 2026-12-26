@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import { getRepositoryToken } from '@nestjs/typeorm';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { DataSource } from 'typeorm';
@@ -37,6 +38,7 @@ jest.mock('ioredis', () => {
 });
 
 import { AppModule } from './../src/app.module';
+import { User } from './../src/auth/entities/user.entity';
 import { setupApp } from './../src/setup-app';
 import { JwtService } from '@nestjs/jwt';
 
@@ -61,6 +63,10 @@ describe('AppController (e2e)', () => {
     setupApp(app);
     await app.init();
     jwtService = app.get(JwtService);
+    // The token's user is loaded on every request, and there is no database here.
+    jest
+      .spyOn(app.get(getRepositoryToken(User)), 'findOne')
+      .mockResolvedValue({ id: 'test-user-id', email: 'test@example.com' });
   });
 
   it('/ (GET)', () => {
