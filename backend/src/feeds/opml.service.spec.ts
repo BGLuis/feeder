@@ -1,0 +1,325 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { Source, SourceType } from './entities/source.entity';
+import { Subscription } from './entities/subscription.entity';
+import { FETCH_SPACING_MS } from './feeds.scheduler';
+import { FeedsService } from './feeds.service';
+import { OPML_MAX_FEEDS, OpmlService } from './opml.service';
+
+/** Repositories in memory behind the real FeedsService. */
+function createStore() {
+  const sources: Source[] = [];
+  const subscriptions: Subscription[] = [];
+  const sourceRepository = {
+    findOne: jest.fn(({ where }: any) =>
+      Promise.resolve(
+        sources.find((s) => s.url === where.url && !s.isPrivate) ?? null,
+      ),
+    ),
+    save: jest.fn((source: Source) => {
+      source.id = `source-${sources.length + 1}`;
+      sources.push(source);
+      return Promise.resolve(source);
+    }),
+  };
+  const subscriptionRepository = {
+    findOne: ({ where }: any) =>
+      Promise.resolve(
+        subscriptions.find(
+          (s) => s.user.id === where.user.id && s.source.id === where.source.id,
+        ) ?? null,
+      ),
+    find: ({ where }: any) =>
+      Promise.resolve(subscriptions.filter((s) => s.user.id === where.user.id)),
+    save: (subscription: Subscription) => {
+      // The column is a simple-array: a comma inside a tag splits it in two.
+      subscription.tags = subscription.tags.join(',').split(',');
+      subscriptions.push(subscription);
+      return Promise.resolve(subscription);
+    },
+  };
+  const queue = { add: jest.fn().mockResolvedValue(undefined) };
+  const feeds = new FeedsService(
+    sourceRepository as any,
+    subscriptionRepository as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    queue as any,
+  );
+  return { feeds, opml: new OpmlService(feeds), sourceRepository, queue };
+}
+
+const file = (body: string) =>
+  Buffer.from(`<opml version="2.0"><body>${body}</body></opml>`);
+const outline = (url: string, attributes = '') =>
+  `<outline type="rss" text="Feed" xmlUrl="${url}" ${attributes}/>`;
+
+describe('OpmlService', () => {
+  let store: ReturnType<typeof createStore>;
+
+  beforeEach(() => {
+    store = createStore();
+  });
+
+  const listFeeds = async (userId: string) =>
+    (await store.feeds.findAll(userId))
+      .map(({ source, tags, customName }) => ({
+        url: source.url,
+        tags,
+        customName,
+        isPrivate: source.isPrivate,
+      }))
+      .sort((a, b) => a.url.localeCompare(b.url));
+
+  it('gives another user the same URLs, tags and names when an export is imported', async () => {
+    await store.feeds.subscribe('ana', {
+      url: 'https://a.example/rss?x=1&y="2"',
+      name: 'Notícias <A> & 😀',
+      tags: ['news', 'AI/ML', 'São Paulo'],
+    });
+    await store.feeds.subscribe('ana', { url: 'https://b.example/rss' });
+    await store.feeds.subscribe('ana', {
+      url: 'https://c.example/rss?token=secret',
+      tags: ['work'],
+      isPrivate: true,
+    });
+
+    const { opml, omitted } = await store.opml.exportFeeds('ana');
+    const result = await store.opml.importFeeds('bia', Buffer.from(opml));
+
+    expect(omitted).toBe(0);
+    expect(result).toEqual({ imported: 3, alreadySubscribed: 0, rejected: [] });
+    const exported = await listFeeds('ana');
+    expect(exported.map((f) => f.tags)).toEqual([
+      ['news', 'AI/ML', 'São Paulo'],
+      ['default'],
+      ['work'],
+    ]);
+    expect(await listFeeds('bia')).toEqual(exported);
+  });
+
+  it('keeps a private feed private, so its address is not shared with other users', async () => {
+    await store.feeds.subscribe('ana', {
+      url: 'https://c.example/rss?token=secret',
+      isPrivate: true,
+    });
+    const { opml } = await store.opml.exportFeeds('ana');
+
+    await store.opml.importFeeds('bia', Buffer.from(opml));
+
+    const [ana] = await store.feeds.findAll('ana');
+    const [bia] = await store.feeds.findAll('bia');
+    expect(bia.source.isPrivate).toBe(true);
+    expect(bia.source.id).not.toBe(ana.source.id);
+  });
+
+  it('leaves out sources that OPML cannot describe and counts them', async () => {
+    await store.feeds.subscribe('ana', { url: 'https://a.example/rss' });
+    await store.feeds.subscribe('ana', {
+      url: 'https://scraped.example/',
+      type: SourceType.SCRAPE,
+    });
+
+    const { opml, omitted } = await store.opml.exportFeeds('ana');
+
+    expect(omitted).toBe(1);
+    expect(opml).toContain('https://a.example/rss');
+    expect(opml).not.toContain('scraped.example');
+  });
+
+  it('exports a feed whose name has characters that XML forbids', async () => {
+    await store.feeds.subscribe('ana', {
+      url: 'https://a.example/rss',
+      name: 'Bad\u0001 name\ud800',
+    });
+
+    const { opml } = await store.opml.exportFeeds('ana');
+
+    expect(opml).toContain('text="Bad name"');
+  });
+
+  it('rejects a loopback address like the subscribe endpoint does and imports the others', async () => {
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(
+        outline('https://a.example/rss') +
+          outline('http://127.0.0.1/') +
+          outline('file:///etc/passwd') +
+          outline('') +
+          outline('https://b.example/rss'),
+      ),
+    );
+
+    expect(result.imported).toBe(2);
+    expect(result.rejected.map((r) => r.url)).toEqual([
+      'http://127.0.0.1/',
+      'file:///etc/passwd',
+      '',
+    ]);
+    expect(result.rejected[0].reason).toContain('public http(s) URL');
+    expect((await listFeeds('ana')).map((f) => f.url)).toEqual([
+      'https://a.example/rss',
+      'https://b.example/rss',
+    ]);
+  });
+
+  it('goes on with the other feeds when one cannot be saved', async () => {
+    store.sourceRepository.save.mockRejectedValueOnce(new Error('db error'));
+
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(outline('https://a.example/rss') + outline('https://b.example/rss')),
+    );
+
+    expect(result).toEqual({
+      imported: 1,
+      alreadySubscribed: 0,
+      rejected: [
+        { url: 'https://a.example/rss', reason: 'could not be saved' },
+      ],
+    });
+  });
+
+  it('creates nothing when the same file is imported again, private feeds included', async () => {
+    const opml = file(
+      outline('https://a.example/rss') +
+        outline('https://b.example/rss', 'feeder:private="true"'),
+    );
+    await store.opml.importFeeds('ana', opml);
+
+    const again = await store.opml.importFeeds('ana', opml);
+
+    expect(again).toEqual({ imported: 0, alreadySubscribed: 2, rejected: [] });
+    expect(await listFeeds('ana')).toHaveLength(2);
+  });
+
+  it('turns the folders of other readers into tags and merges a repeated feed', async () => {
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(`
+        <outline text="Tech, Dev">
+          <outline title="Angular">${outline('https://a.example/rss')}</outline>
+        </outline>
+        <outline text="Favorites">${outline('https://a.example/rss', 'category="web"')}</outline>
+        ${outline('https://b.example/rss')}`),
+    );
+
+    expect(result.imported).toBe(2);
+    const [a, b] = await listFeeds('ana');
+    expect([...a.tags].sort()).toEqual([
+      'Angular',
+      'Dev',
+      'Favorites',
+      'Tech',
+      'web',
+    ]);
+    expect(b.tags).toEqual(['default']);
+  });
+
+  it('spaces the first fetches and dates new sources, so they do not crowd the scheduler', async () => {
+    await store.feeds.subscribe('bia', { url: 'https://known.example/rss' });
+    store.queue.add.mockClear();
+    const before = Date.now();
+
+    await store.opml.importFeeds(
+      'ana',
+      file(
+        outline('https://known.example/rss') +
+          outline('http://127.0.0.1/') +
+          outline('https://new.example/rss'),
+      ),
+    );
+
+    expect(store.queue.add.mock.calls.map((call) => call[2])).toEqual([
+      { delay: 0 },
+      { delay: FETCH_SPACING_MS },
+    ]);
+    const [known, created] = (await store.feeds.findAll('ana')).map(
+      (s) => s.source,
+    );
+    expect(known.nextFetchAt).toBeUndefined();
+    expect(created.nextFetchAt.getTime()).toBeGreaterThanOrEqual(
+      before + FETCH_SPACING_MS,
+    );
+  });
+
+  it('refuses a second import by the same user while one is running', async () => {
+    const opml = file(
+      outline('https://a.example/rss', 'feeder:private="true"'),
+    );
+    const first = store.opml.importFeeds('ana', opml);
+
+    await expect(store.opml.importFeeds('ana', opml)).rejects.toThrow(
+      ConflictException,
+    );
+    await first;
+
+    expect(await listFeeds('ana')).toHaveLength(1);
+    await expect(store.opml.importFeeds('ana', opml)).resolves.toMatchObject({
+      alreadySubscribed: 1,
+    });
+  });
+
+  it('stores nothing when the file lists more feeds than allowed', async () => {
+    const outlines = Array.from({ length: OPML_MAX_FEEDS + 1 }, (_, i) =>
+      outline(`https://a.example/${i}`),
+    );
+
+    await expect(
+      store.opml.importFeeds('ana', file(outlines.join(''))),
+    ).rejects.toThrow(BadRequestException);
+    expect(await listFeeds('ana')).toEqual([]);
+  });
+
+  const entities = Array.from(
+    { length: 12 },
+    (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`,
+  ).join('');
+
+  it.each([
+    ['truncated XML', '<opml><body><outline'],
+    ['an empty file', ''],
+    ['another XML format', '<rss version="2.0"><channel/></rss>'],
+    ['text', 'https://a.example/rss'],
+    [
+      'an element named like an xml2js internal',
+      '<opml><body><_/></body></opml>',
+    ],
+    ['bytes that are not UTF-8', Buffer.from([0x3c, 0x61, 0xe9, 0x2f, 0x3e])],
+    [
+      'an entity bomb',
+      `<!DOCTYPE opml [<!ENTITY e0 "lol">${entities}]><opml><body>${outline('https://a.example/&e12;')}</body></opml>`,
+    ],
+    [
+      'an external entity',
+      `<!DOCTYPE opml [<!ENTITY x SYSTEM "file:///etc/passwd">]><opml><body>${outline('https://a.example/&x;')}</body></opml>`,
+    ],
+  ])('answers 400 to %s', async (_name, content) => {
+    await expect(
+      store.opml.importFeeds('ana', Buffer.from(content)),
+    ).rejects.toThrow(BadRequestException);
+    expect(await listFeeds('ana')).toEqual([]);
+  });
+
+  it('survives a file made of nested folders only', async () => {
+    const depth = 15_000;
+    const folders = Array.from(
+      { length: depth },
+      (_, i) => `<outline text="f${i}">`,
+    );
+
+    const started = Date.now();
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(
+        folders.join('') +
+          outline('https://a.example/rss') +
+          '</outline>'.repeat(depth),
+      ),
+    );
+
+    expect(result.rejected).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});

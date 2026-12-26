@@ -11,10 +11,14 @@ import {
   Query,
   Request,
   Res,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { FeedsService } from './feeds.service';
+import { OPML_MAX_BYTES, OpmlService } from './opml.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Public } from '../auth/public.decorator';
 import {
@@ -33,7 +37,10 @@ import {
 @UseGuards(JwtAuthGuard)
 @Controller('feeds')
 export class FeedsController {
-  constructor(private readonly feedsService: FeedsService) {}
+  constructor(
+    private readonly feedsService: FeedsService,
+    private readonly opmlService: OpmlService,
+  ) {}
 
   @Post('subscribe')
   async subscribe(@Request() req: any, @Body() body: SubscribeDto) {
@@ -65,6 +72,35 @@ export class FeedsController {
   @Get()
   async getFeeds(@Request() req: any) {
     return this.feedsService.findAll(req.user.id);
+  }
+
+  @Get('opml')
+  async exportOpml(
+    @Request() req: { user: { id: string } },
+    @Res() res: Response,
+  ) {
+    const { opml, omitted } = await this.opmlService.exportFeeds(req.user.id);
+    res.setHeader('Content-Type', 'text/x-opml; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="feeder-subscriptions.opml"',
+    );
+    res.setHeader('X-Feeds-Omitted', omitted);
+    return res.send(opml);
+  }
+
+  @Post('opml')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: OPML_MAX_BYTES, files: 1 } }),
+  )
+  async importOpml(
+    @Request() req: { user: { id: string } },
+    @UploadedFile() file?: { buffer: Buffer },
+  ) {
+    if (!file) {
+      throw new BadRequestException('An OPML file is required');
+    }
+    return this.opmlService.importFeeds(req.user.id, file.buffer);
   }
 
   @Get('stats')

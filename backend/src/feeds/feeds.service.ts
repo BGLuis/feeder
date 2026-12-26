@@ -59,7 +59,7 @@ export class FeedsService {
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
-  async subscribe(userId: string, data: SubscribeDto) {
+  async subscribe(userId: string, data: SubscribeDto, fetchDelayMs?: number) {
     const resolvedName = data.name?.trim() || this.deriveSourceName(data.url);
     const resolvedType = this.resolveSourceType(data);
     const preparedApiConfig = this.prepareApiConfig(data.apiConfig);
@@ -83,6 +83,11 @@ export class FeedsService {
       source.deliveryMode = data.deliveryMode ?? DeliveryMode.INDIVIDUAL;
       source.selectors = data.selectors ?? null;
       source.apiConfig = preparedApiConfig;
+      if (fetchDelayMs !== undefined) {
+        // The scheduler takes sources without a date first: a bulk import would
+        // fill its batches for hours and hold back the feeds of everyone else.
+        source.nextFetchAt = new Date(Date.now() + fetchDelayMs);
+      }
       await this.sourceRepository.save(source);
     }
 
@@ -123,7 +128,7 @@ export class FeedsService {
       throw err;
     }
 
-    await this.enqueueFetch(source, encryptedState);
+    await this.enqueueFetch(source, encryptedState, fetchDelayMs);
 
     return saved;
   }
@@ -942,11 +947,16 @@ export class FeedsService {
    * already-encrypted; the processor decrypts it. No deterministic jobId here —
    * the user asked for an immediate run. The cron scheduler dedupes separately.
    */
-  private async enqueueFetch(source: Source, authStorageState?: string) {
-    await this.scraperQueue.add('fetch', {
-      url: source.url,
-      sourceId: source.id,
-      authStorageState,
-    });
+  private async enqueueFetch(
+    source: Source,
+    authStorageState?: string,
+    delayMs?: number,
+  ) {
+    const data = { url: source.url, sourceId: source.id, authStorageState };
+    if (delayMs === undefined) {
+      await this.scraperQueue.add('fetch', data);
+    } else {
+      await this.scraperQueue.add('fetch', data, { delay: delayMs });
+    }
   }
 }
