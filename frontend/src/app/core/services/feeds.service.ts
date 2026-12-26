@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../api.token';
 
 export type SourceType = 'RSS' | 'SCRAPE' | 'API';
@@ -164,6 +164,12 @@ export interface TestSourceResponse {
   error?: string;
 }
 
+export interface DiscoveredFeed {
+  url: string;
+  title?: string;
+  type?: string;
+}
+
 export interface CustomFeed {
   id: string;
   name: string;
@@ -218,6 +224,9 @@ export interface OpmlImportResult {
   remaining: number;
   rejected: Array<{ url: string; reason: string }>;
 }
+
+// Subscribing waits for the discovery, so it must end even if the API hangs.
+const DISCOVER_TIMEOUT_MS = 15_000;
 
 @Injectable({ providedIn: 'root' })
 export class FeedsService {
@@ -314,6 +323,14 @@ export class FeedsService {
   testSource(payload: TestSourcePayload): Promise<TestSourceResponse> {
     return firstValueFrom(
       this.http.post<TestSourceResponse>(`${this.apiUrl}/test-source`, payload),
+    );
+  }
+
+  discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    return firstValueFrom(
+      this.http
+        .post<DiscoveredFeed[]>(`${this.apiUrl}/discover`, { url })
+        .pipe(timeout(DISCOVER_TIMEOUT_MS)),
     );
   }
 

@@ -1,7 +1,10 @@
+import { createServer } from 'node:http';
+import { AddressInfo } from 'node:net';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { getQueueToken } from '@nestjs/bullmq';
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   NotFoundException,
@@ -897,6 +900,68 @@ describe('FeedsService', () => {
         expect(res.items[0].title).toBe('One');
       } finally {
         fetchSpy.mockRestore();
+      }
+    });
+  });
+
+  describe('discoverFeeds', () => {
+    // A public literal address needs no DNS; fetch itself is stubbed.
+    const publicUrl = 'http://93.184.216.34/';
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('rejects a private address with BadRequestException', async () => {
+      await expect(
+        service.discoverFeeds('http://192.168.0.10/'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('rejects a redirect to a private address without following it', async () => {
+      const fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://169.254.169.254/latest/' },
+        }),
+      );
+
+      await expect(service.discoverFeeds(publicUrl)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('turns an unreachable page into BadGatewayException', async () => {
+      jest
+        .spyOn(globalThis, 'fetch')
+        .mockRejectedValue(new TypeError('fetch failed'));
+
+      await expect(service.discoverFeeds(publicUrl)).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
+    });
+
+    it('gives up on a server that never finishes its answer', async () => {
+      const server = createServer((_req, res) => {
+        res.write('<html>');
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+      const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeoutSpy = jest
+        .spyOn(AbortSignal, 'timeout')
+        .mockImplementation(() => realTimeout(100));
+      process.env.SSRF_ALLOWED_HOSTS = '127.0.0.1';
+      try {
+        await expect(
+          service.discoverFeeds(`http://127.0.0.1:${port}/`),
+        ).rejects.toBeInstanceOf(BadGatewayException);
+        expect(timeoutSpy.mock.calls[0][0]).toBeLessThanOrEqual(10_000);
+      } finally {
+        delete process.env.SSRF_ALLOWED_HOSTS;
+        server.closeAllConnections();
+        server.close();
       }
     });
   });
