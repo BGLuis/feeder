@@ -930,7 +930,7 @@ describe('ScraperProcessor', () => {
           url,
           type: 'API' as any,
           apiConfig: {},
-        } as unknown as Source,
+        },
         url,
       );
       expect(saved.imageUrl).toBeNull();
