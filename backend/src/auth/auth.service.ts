@@ -159,7 +159,7 @@ export class AuthService implements OnModuleDestroy {
     // so a failed attempt cannot be replayed within the TTL.
     await this.redisClient.del(challengeKey);
 
-    let challengeEmail: string | null = null;
+    let challengeEmail: string | null;
     try {
       const parsed = JSON.parse(rawChallengeState);
       challengeEmail = typeof parsed?.email === 'string' ? parsed.email : null;

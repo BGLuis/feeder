@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Feeder — a self-hosted news aggregator. Angular 22 SPA frontend + NestJS 11 API backend,
+Feeder — a self-hosted news aggregator. Angular 22 SPA frontend + NestJS 12 API backend,
 MySQL (TypeORM) for persistence, Redis + BullMQ for queues/cache, Playwright for scraping
 sites that have no RSS feed.
 
