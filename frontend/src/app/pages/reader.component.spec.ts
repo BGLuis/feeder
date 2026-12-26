@@ -452,6 +452,18 @@ describe('ReaderComponent', () => {
       expect(selectedCards()).toEqual(['Title c']);
     });
 
+    it('loses no step when j is pressed faster than the page renders', async () => {
+      await load(items('a', 'b', 'c', 'd'));
+      await press('j');
+
+      for (let i = 0; i < 2; i++) {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', bubbles: true }));
+      }
+      await settle();
+      expect(selectedCards()).toEqual(['Title c']);
+      expect(document.activeElement?.getAttribute('aria-label')).toBe('Title c');
+    });
+
     it('is not trapped by an article that the next page repeats', async () => {
       await load(items('a', 'b'), 2);
       feedsServiceSpy.getArticles.mockResolvedValue({ data: items('b', 'c'), total: 3, page: 2, totalPages: 2 });
@@ -471,6 +483,89 @@ describe('ReaderComponent', () => {
       expect(feedsServiceSpy.getArticles).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
 
       await press('j');
+      expect(selectedCards()).toEqual(['Title b']);
+    });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('429'))],
+      ['adds nothing', () => Promise.resolve({ data: [], total: 1, page: 2, totalPages: 9 })],
+    ])('a held j at the end of the list does not repeat the request when the page %s', async (_, answer) => {
+      await load(items('a'), 9);
+      await press('j');
+      feedsServiceSpy.getArticles.mockClear();
+      feedsServiceSpy.getArticles.mockImplementation(answer);
+
+      await press('j');
+      for (let i = 0; i < 5; i++) await press('j', { repeat: true });
+      expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(1);
+
+      await press('j');
+      expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(2);
+    });
+
+    it('a held j goes on through the pages', async () => {
+      feedsServiceSpy.getArticles.mockImplementation(async ({ page }: { page: number }) => ({
+        data: items(`${page}-1`, `${page}-2`),
+        total: 6,
+        page,
+        totalPages: 3,
+      }));
+      await settle();
+      await press('j');
+      for (let i = 0; i < 7; i++) await press('j', { repeat: true });
+      expect(selectedCards()).toEqual(['Title 3-2']);
+    });
+
+    it('j on the last article does not ask for a page that is already loading', async () => {
+      await load(items('a'), 2);
+      await press('j');
+      feedsServiceSpy.getArticles.mockClear();
+      feedsServiceSpy.getArticles.mockReturnValue(new Promise(() => undefined));
+
+      await press('j');
+      await press('j');
+      expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(1);
+    });
+
+    it.each<[string, () => unknown]>([
+      ['tag', () => component.selectTag('tech')],
+      [
+        'search',
+        () => {
+          component.onSearch('keyboards');
+          return vi.waitFor(() => expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(2));
+        },
+      ],
+      ['view the server filters', () => component.setView('saved')],
+      ['view filtered here', () => component.setView('all')],
+      ['trending filter', () => component.toggleTrending()],
+    ])('a new %s starts without a selection, so no key acts on a card out of sight', async (_, change) => {
+      component.view.set('unread');
+      await load(items('a', 'b', 'c'));
+      await press('j');
+      await press('j');
+
+      await load(items('a', 'b', 'c').map((item) => ({ ...item, isSaved: true })));
+      await change();
+      await settle();
+
+      expect(component.visibleGroups()[0].items.length).toBe(3);
+      expect(selectedCards()).toEqual([]);
+      await press('m');
+      expect(feedsServiceSpy.markRead).not.toHaveBeenCalled();
+      await press('j');
+      expect(selectedCards()).toEqual(['Title a']);
+    });
+
+    it('keeps the selection when the same query is refreshed', async () => {
+      await load(items('a', 'b'));
+      await press('j');
+      await press('j');
+
+      toastSpy.promise = vi.fn((work: Promise<unknown>) => work);
+      feedsServiceSpy.getArticles.mockResolvedValue({ data: items('new', 'a', 'b'), total: 3, page: 1, totalPages: 1 });
+      await component.refresh(true);
+      await settle();
       expect(selectedCards()).toEqual(['Title b']);
     });
   });

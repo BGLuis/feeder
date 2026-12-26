@@ -852,6 +852,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
   }
 
   toggleTrending() {
+    this.selectedId.set(null);
     this.trendingOnly.update((v) => !v);
     if (this.trendingOnly()) {
       this.selectedTag.set(null);
@@ -879,6 +880,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
   }
 
   setView(v: ViewFilter) {
+    this.selectedId.set(null);
     const prev = this.view();
     this.view.set(v);
     if (prev !== v && (v === 'for_you' || prev === 'for_you' || v === 'saved' || v === 'unread')) {
@@ -1067,6 +1069,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
     if (reset) {
       this.page.set(1);
       this.articles.set([]);
+      this.selectedId.set(null);
       this.hasMore.set(true);
       this.error.set(null);
     }
@@ -1148,19 +1151,25 @@ export class ReaderComponent implements OnInit, OnDestroy {
     event.preventDefault();
 
     const focusedId = target?.closest?.('[data-article-id]')?.getAttribute('data-article-id');
-    if (focusedId) this.selectedId.set(focusedId);
+    if (focusedId && !this.revealing) this.selectedId.set(focusedId);
 
-    if (key === 'j' || key === 'k') this.moveSelection(key === 'j' ? 1 : -1);
+    if (key === 'j' || key === 'k') this.moveSelection(key === 'j' ? 1 : -1, event.repeat);
     else if (!event.repeat) this.runShortcut(key);
   }
 
-  private moveSelection(step: 1 | -1) {
+  /** The article on which j last asked for a page. */
+  private pagedFrom: string | null = null;
+
+  private moveSelection(step: 1 | -1, held: boolean) {
     const list = this.visibleArticles();
     const next = list[list.findIndex((a) => a.id === this.selectedId()) + step];
     if (next) {
       this.selectedId.set(next.id);
       this.revealSelection();
     } else if (step === 1 && this.hasMore() && !this.loading()) {
+      // Still on the same article: the last page failed or added nothing to the list.
+      if (held && this.pagedFrom === this.selectedId()) return;
+      this.pagedFrom = this.selectedId();
       this.loadArticles();
     }
   }
@@ -1182,10 +1191,15 @@ export class ReaderComponent implements OnInit, OnDestroy {
     this.revealSelection();
   }
 
+  /** Until the next render the focus is still on the previous card. */
+  private revealing = false;
+
   /** Real focus, so that screen readers announce the card and Tab continues from it. */
   private revealSelection() {
+    this.revealing = true;
     afterNextRender(
       () => {
+        this.revealing = false;
         const card = this.selectedCard();
         if (!card) return;
         if (!card.contains(document.activeElement)) card.focus({ preventScroll: true });
