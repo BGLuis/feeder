@@ -160,6 +160,7 @@ interface Discovery {
                 @if (detectedUrlHint(); as hint) {
                   <button
                     type="button"
+                    id="url-type-hint"
                     (mousedown)="keepUrlFocused($event)"
                     (click)="setSourceType(hint.type)"
                     class="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full transition-colors"
@@ -811,9 +812,9 @@ export class DiscoverComponent implements OnInit {
   detectedUrlHint = computed<{ type: SourceType; label: string } | null>(() => {
     const guess = this.guessedUrlHint();
     const found = this.discovery();
-    if (!found || found.status === 'failed') return guess;
+    if (found?.status !== 'done') return guess;
     if (this.urlIsFeed()) return { type: 'RSS', label: 'RSS / Atom detected' };
-    if (found.status === 'searching' || found.feeds.length > 0) return null;
+    if (found.feeds.length > 0) return null;
     return guess?.type === 'RSS' ? null : guess;
   });
 
@@ -937,7 +938,8 @@ export class DiscoverComponent implements OnInit {
     if (this.sourceType() !== 'RSS' || !url || this.form.controls.url.invalid) {
       return Promise.resolve([]);
     }
-    if (this.lastDiscovery()?.url !== url) {
+    const last = this.lastDiscovery();
+    if (last?.url !== url || last.status === 'failed') {
       this.pickedFeedUrl.set(null);
       this.lastDiscoveryFeeds = this.fetchFeeds(url);
     }
@@ -945,15 +947,23 @@ export class DiscoverComponent implements OnInit {
   }
 
   private async fetchFeeds(url: string): Promise<DiscoveredFeed[]> {
-    this.lastDiscovery.set({ url, status: 'searching', feeds: [] });
+    const search: Discovery = { url, status: 'searching', feeds: [] };
+    this.lastDiscovery.set(search);
     let result: Discovery;
     try {
       result = { url, status: 'done', feeds: await this.feedsService.discoverFeeds(url) };
     } catch {
       result = { url, status: 'failed', feeds: [] };
     }
-    if (this.lastDiscovery()?.url === url) this.lastDiscovery.set(result);
+    if (this.lastDiscovery() === search) this.showResult(result);
     return result.feeds;
+  }
+
+  /** The result may remove the hint button; without this its focus would fall to the body. */
+  private showResult(result: Discovery) {
+    const hintFocused = document.activeElement?.id === 'url-type-hint';
+    this.lastDiscovery.set(result);
+    if (hintFocused && !this.detectedUrlHint()) document.getElementById('url')?.focus();
   }
 
   /** The first feed of a page is its main one, so it stands until the user picks another. */

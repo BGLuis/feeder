@@ -318,6 +318,79 @@ describe('DiscoverComponent', () => {
       );
     });
 
+    it('tries again after a failure, once per action, but never after a success', async () => {
+      feedsServiceMock.discoverFeeds
+        .mockRejectedValueOnce(new Error('502'))
+        .mockRejectedValueOnce(new Error('502'))
+        .mockResolvedValue([POSTS]);
+      type(SITE);
+      await leaveField();
+      await settle();
+      expect(feedsServiceMock.discoverFeeds).toHaveBeenCalledTimes(1);
+
+      await leaveField();
+      await settle();
+      expect(feedsServiceMock.discoverFeeds).toHaveBeenCalledTimes(2);
+
+      await component.onSubmit();
+      expect(feedsServiceMock.subscribe).toHaveBeenCalledWith(
+        expect.objectContaining({ url: POSTS.url }),
+      );
+      await leaveField();
+      expect(feedsServiceMock.discoverFeeds).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not let a late failure of an older request undo a newer success', async () => {
+      let failOld!: (reason: Error) => void;
+      feedsServiceMock.discoverFeeds
+        .mockReturnValueOnce(new Promise((_, reject) => (failOld = reject)))
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([POSTS]);
+      type(SITE);
+      await leaveField();
+      type('https://other.example');
+      await leaveField();
+      type(SITE);
+      await leaveField();
+
+      failOld(new Error('timeout'));
+      await settle();
+
+      expect(radios().map((r) => r.value)).toEqual([POSTS.url]);
+    });
+
+    it('keeps the focus of a keyboard user who goes back to the hint', async () => {
+      const slow = deferred<unknown[]>();
+      feedsServiceMock.discoverFeeds.mockReturnValue(slow.promise);
+      type(SITE);
+      urlInput().focus();
+      const hint = button('HTML page detected');
+      hint.focus();
+      await settle();
+
+      expect(feedsServiceMock.discoverFeeds).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(hint);
+
+      slow.resolve([POSTS]);
+      await settle();
+      expect(button('HTML page detected')).toBeUndefined();
+      expect(document.activeElement).toBe(urlInput());
+    });
+
+    it('does not take the focus from another field when the feeds arrive', async () => {
+      const slow = deferred<unknown[]>();
+      feedsServiceMock.discoverFeeds.mockReturnValue(slow.promise);
+      type(SITE);
+      urlInput().focus();
+      const tags = fixture.nativeElement.querySelector('#discover-tags-input') as HTMLInputElement;
+      tags.focus();
+      slow.resolve([POSTS]);
+      await settle();
+
+      expect(radios()).toHaveLength(1);
+      expect(document.activeElement).toBe(tags);
+    });
+
     it('looks for feeds when the RSS mode is chosen after the URL was typed', async () => {
       feedsServiceMock.discoverFeeds.mockResolvedValue([POSTS, COMMENTS]);
       component.setSourceType('SCRAPE');
