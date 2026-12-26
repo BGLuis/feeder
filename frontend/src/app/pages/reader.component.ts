@@ -786,9 +786,11 @@ export class ReaderComponent implements OnInit, OnDestroy {
         page: 1,
         limit: this.limit,
       });
+      const selected = this.selectedId();
       const data = response.data || [];
       this.hydrateUserState(data);
       this.articles.set(data);
+      if (!this.visibleArticles().some((a) => a.id === selected)) this.selectedId.set(null);
       this.lastSyncedAt.set(new Date());
       this.hasMore.set(response.page < response.totalPages);
       if (this.hasMore()) this.page.set(2);
@@ -841,6 +843,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
       if (!this.intelligenceService?.getTrending) return;
       const items = await this.intelligenceService.getTrending();
       this.trendingTopics.set(items || []);
+      if (this.trendingOnly()) this.selectedId.set(null);
     } catch {
       /* trending is optional */
     }
@@ -1157,17 +1160,18 @@ export class ReaderComponent implements OnInit, OnDestroy {
     else if (!event.repeat) this.runShortcut(key);
   }
 
-  /** The article on which j last asked for a page. */
+  /** The article on which j last asked for a page, until j or k moves again. */
   private pagedFrom: string | null = null;
 
   private moveSelection(step: 1 | -1, held: boolean) {
     const list = this.visibleArticles();
     const next = list[list.findIndex((a) => a.id === this.selectedId()) + step];
     if (next) {
+      this.pagedFrom = null;
       this.selectedId.set(next.id);
       this.revealSelection();
     } else if (step === 1 && this.hasMore() && !this.loading()) {
-      // Still on the same article: the last page failed or added nothing to the list.
+      // No move since the last request: that page failed or added nothing to the list.
       if (held && this.pagedFrom === this.selectedId()) return;
       this.pagedFrom = this.selectedId();
       this.loadArticles();

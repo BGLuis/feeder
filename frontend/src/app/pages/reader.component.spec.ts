@@ -557,6 +557,63 @@ describe('ReaderComponent', () => {
       expect(selectedCards()).toEqual(['Title a']);
     });
 
+    it('a held j crosses the pages again after a refresh cut the list to the first one', async () => {
+      toastSpy.promise = vi.fn((work: Promise<unknown>) => work);
+      feedsServiceSpy.getArticles.mockImplementation(async ({ page }: { page: number }) => ({
+        data: items(`${page}-1`, `${page}-2`),
+        total: 4,
+        page,
+        totalPages: 2,
+      }));
+      const holdToTheEnd = async () => {
+        await press('j');
+        for (let i = 0; i < 5; i++) await press('j', { repeat: true });
+      };
+      await settle();
+      await holdToTheEnd();
+      expect(selectedCards()).toEqual(['Title 2-2']);
+
+      await component.refresh(true);
+      await settle();
+      for (let i = 0; i < 5; i++) await press('k', { repeat: i > 0 });
+      await holdToTheEnd();
+      expect(selectedCards()).toEqual(['Title 2-2']);
+    });
+
+    it.each([
+      ['is beyond the first page', items('a', 'b')],
+      ['was read on another device', items('a', 'b', 'c').map((item) => ({ ...item, isRead: item.id === 'c' }))],
+    ])('a refresh drops the selection when the article %s', async (_, refreshed) => {
+      component.view.set('unread');
+      await load(items('a', 'b', 'c', 'd'));
+      for (let i = 0; i < 3; i++) await press('j');
+      expect(selectedCards()).toEqual(['Title c']);
+
+      toastSpy.promise = vi.fn((work: Promise<unknown>) => work);
+      feedsServiceSpy.getArticles.mockResolvedValue({ data: refreshed, total: 4, page: 1, totalPages: 2 });
+      await component.refresh(true);
+      await settle();
+      expect(selectedCards()).toEqual([]);
+
+      await press('m');
+      expect(feedsServiceSpy.markRead).not.toHaveBeenCalled();
+      await press('j');
+      expect(selectedCards()).toEqual(['Title a']);
+    });
+
+    it('trending topics that arrive late drop a selection made on the unfiltered list', async () => {
+      component.trendingOnly.set(true);
+      await load(items('a', 'b', 'c'));
+      await press('j');
+      await press('j');
+
+      (component as any).intelligenceService = { getTrending: async () => [{ term: 'Title c', burstMultiplier: 2 }] };
+      await component.loadTrending();
+      await settle();
+      expect(component.visibleGroups().flatMap((g) => g.items).map((a) => a.id)).toEqual(['c']);
+      expect(selectedCards()).toEqual([]);
+    });
+
     it('keeps the selection when the same query is refreshed', async () => {
       await load(items('a', 'b'));
       await press('j');
