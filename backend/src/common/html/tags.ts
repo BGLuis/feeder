@@ -16,6 +16,37 @@ export function stripTags(html: string): string {
   return replaceTags(html, (tag) => (tag === '<>' ? tag : ''));
 }
 
+/** Removes whole elements, text included. One that is never closed stays. */
+export function removeElements(
+  html: string,
+  names: Iterable<string>,
+  replacement = '',
+): string {
+  const openTag = new RegExp(`<(${[...names].join('|')})\\b[^>]*>`, 'gi');
+  const lastTagEnd = html.lastIndexOf('>') + 1;
+  const neverClosed = new Set<string>();
+  const kept: string[] = [];
+  let from = 0;
+  let match: RegExpExecArray | null;
+  while (
+    openTag.lastIndex < lastTagEnd &&
+    (match = openTag.exec(html)) !== null
+  ) {
+    const name = match[1].toLowerCase();
+    if (neverClosed.has(name)) continue;
+    const closeTag = new RegExp(`</${name}>`, 'gi');
+    closeTag.lastIndex = openTag.lastIndex;
+    if (!closeTag.test(html)) {
+      neverClosed.add(name);
+      continue;
+    }
+    kept.push(html.slice(from, match.index));
+    from = openTag.lastIndex = closeTag.lastIndex;
+  }
+  kept.push(html.slice(from));
+  return kept.join(replacement);
+}
+
 /** Every closed `<name …>` tag. */
 export function findTags(html: string, name: string): string[] {
   const closed = html.slice(0, html.lastIndexOf('>') + 1);

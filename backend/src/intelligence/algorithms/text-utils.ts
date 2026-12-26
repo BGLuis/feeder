@@ -1,3 +1,5 @@
+import { removeElements, replaceTags } from '../../common/html/tags';
+
 export const STOPWORDS_EN = new Set([
   'a',
   'about',
@@ -434,13 +436,15 @@ const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 };
 
+const BLOCK_TAG = /^<\/?(?:p|div|br|li|h[1-6]|blockquote|tr)/i;
+
 export function stripHtml(input?: string | null): string {
   if (!input) return '';
-  return input
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<\/?(p|div|br|li|h[1-6]|blockquote|tr)[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+  const html = removeElements(input, ['script', 'style'], ' ');
+  return replaceTags(html, (tag) => {
+    if (tag === '<>') return tag;
+    return BLOCK_TAG.test(tag) ? '\n' : ' ';
+  })
     .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/gi, (m) => {
       return HTML_ENTITIES[m.toLowerCase()] ?? ' ';
     })

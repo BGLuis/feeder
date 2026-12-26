@@ -8,6 +8,11 @@ describe('extractTextFromHtml', () => {
     ['an unclosed script', 'a<script>b<i>c</i>', 'abc'],
     ['an unclosed tag at the end', '<p>a</p><p b', 'p b\na'],
     ['a stray closing tag', '<div>a</i>b</div>c', 'c\nab'],
+    [
+      'character codes, and drops those that do not exist',
+      '&#65;&#x42;&#x110000;&#1114112;C',
+      'ABC',
+    ],
     ['blocks', '<ul><li>a<li>b</ul>c &amp; d', 'c & d\na\nb'],
   ])('reads %s', (_name, html, text) => {
     expect(extractTextFromHtml(html)).toBe(text);

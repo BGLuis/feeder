@@ -1,3 +1,5 @@
+import { removeElements } from '../common/html/tags';
+
 interface HtmlNode {
   tag: string;
   attrs: Record<string, string>;
@@ -69,6 +71,8 @@ const BLOCK_TAGS = new Set([
   'ul',
 ]);
 
+const MAX_CODE_POINT = 0x10ffff;
+
 export function decodeHtmlEntities(input: string): string {
   return input
     .replace(/&nbsp;/gi, ' ')
@@ -79,11 +83,11 @@ export function decodeHtmlEntities(input: string): string {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&#x([0-9a-f]+);/gi, (_m, hex: string) => {
       const code = Number.parseInt(hex, 16);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : '';
     })
     .replace(/&#(\d+);/g, (_m, dec: string) => {
       const code = Number.parseInt(dec, 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+      return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : '';
     });
 }
 
@@ -107,34 +111,8 @@ function removeComments(html: string): string {
   return html.slice(0, end).replace(/<!--[\s\S]*?-->/g, '') + html.slice(end);
 }
 
-function removeSkippedElements(html: string): string {
-  const openTag = /<(script|style|noscript|svg|template)\b[^>]*>/gi;
-  const lastTagEnd = html.lastIndexOf('>') + 1;
-  const neverClosed = new Set<string>();
-  const kept: string[] = [];
-  let from = 0;
-  let match: RegExpExecArray | null;
-  while (
-    openTag.lastIndex < lastTagEnd &&
-    (match = openTag.exec(html)) !== null
-  ) {
-    const tag = match[1].toLowerCase();
-    if (neverClosed.has(tag)) continue;
-    const closeTag = new RegExp(`</${tag}>`, 'gi');
-    closeTag.lastIndex = openTag.lastIndex;
-    if (!closeTag.test(html)) {
-      neverClosed.add(tag);
-      continue;
-    }
-    kept.push(html.slice(from, match.index));
-    from = openTag.lastIndex = closeTag.lastIndex;
-  }
-  kept.push(html.slice(from));
-  return kept.join('');
-}
-
 function parseHtmlTree(html: string): HtmlNode {
-  const cleaned = removeSkippedElements(removeComments(html));
+  const cleaned = removeElements(removeComments(html), SKIP_TAGS);
   const lastTagEnd = cleaned.lastIndexOf('>') + 1;
 
   const root: HtmlNode = {
