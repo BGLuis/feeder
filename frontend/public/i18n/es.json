@@ -280,6 +280,13 @@
     "CLUSTER_SUBTITLE": "{{count}} artículos sobre este tema",
     "CLUSTER_ERROR": "No se pudieron cargar las fuentes agrupadas"
   },
+  "DISCOVER": {
+    "SEARCHING": "Buscando feeds…",
+    "FOUND": "Feeds encontrados",
+    "NOT_FOUND": "No se encontró ningún feed",
+    "FAILED": "No se pudieron buscar feeds",
+    "PICK": "Suscribirse a un feed encontrado en esta página"
+  },
   "WEBHOOKS": {
     "TITLE": "Configuración de Webhooks",
     "ADD": "Añadir Webhook",

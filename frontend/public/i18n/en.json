@@ -280,6 +280,13 @@
     "CLUSTER_SUBTITLE": "{{count}} articles covering this story",
     "CLUSTER_ERROR": "Could not load clustered sources"
   },
+  "DISCOVER": {
+    "SEARCHING": "Looking for feeds…",
+    "FOUND": "Feeds found",
+    "NOT_FOUND": "No feed found",
+    "FAILED": "Could not look for feeds",
+    "PICK": "Subscribe to a feed found on this page"
+  },
   "WEBHOOKS": {
     "TITLE": "Webhooks Configuration",
     "ADD": "Add Webhook",

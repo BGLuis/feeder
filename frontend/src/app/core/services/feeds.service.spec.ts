@@ -44,6 +44,31 @@ describe('FeedsService', () => {
     }
   });
 
+  it('should discover the feeds of a URL', async () => {
+    const promise = service.discoverFeeds('https://example.com');
+
+    const req = httpTesting.expectOne('/api/feeds/discover');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ url: 'https://example.com' });
+    req.flush([{ url: 'https://example.com/feed.xml' }]);
+
+    expect(await promise).toEqual([{ url: 'https://example.com/feed.xml' }]);
+  });
+
+  it('should give up on a discovery the API never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const outcome = service.discoverFeeds('https://example.com').catch((err) => err.name);
+      const req = httpTesting.expectOne('/api/feeds/discover');
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(await outcome).toBe('TimeoutError');
+      expect(req.cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should fetch stats and update stats signal', async () => {
     const mockStats = {
       unreadCount: 12,
