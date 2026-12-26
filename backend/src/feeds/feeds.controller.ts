@@ -19,6 +19,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Public } from '../auth/public.decorator';
 import {
   CreateCustomFeedDto,
+  DiscoverFeedsDto,
   ListArticlesQueryDto,
   ListNotificationsQueryDto,
   SetArticleFeedbackDto,
@@ -43,6 +44,11 @@ export class FeedsController {
   @Post('test-source')
   async testSource(@Body() body: TestSourceDto) {
     return this.feedsService.testSource(body);
+  }
+
+  @Post('discover')
+  async discover(@Body() body: DiscoverFeedsDto) {
+    return this.feedsService.discoverFeeds(body.url);
   }
 
   @Public()

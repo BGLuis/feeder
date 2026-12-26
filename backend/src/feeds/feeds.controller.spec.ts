@@ -16,6 +16,9 @@ describe('FeedsController', () => {
       testSource: jest
         .fn()
         .mockResolvedValue({ ok: true, status: 200, latencyMs: 12, items: [] }),
+      discoverFeeds: jest
+        .fn()
+        .mockResolvedValue([{ url: 'https://example.com/feed.xml' }]),
       findAll: jest.fn().mockResolvedValue([]),
       getStats: jest.fn().mockResolvedValue({
         unreadCount: 3,
@@ -189,6 +192,23 @@ describe('FeedsController', () => {
       .post(`/feeds/notifications/${validUuid}/read`)
       .expect(201);
     expect(service.markNotificationRead).toHaveBeenCalledWith('u1', validUuid);
+  });
+
+  it('discovers the feeds of a public URL and rejects a private one with 400', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/discover')
+      .send({ url: 'https://example.com/' })
+      .expect(201, [{ url: 'https://example.com/feed.xml' }]);
+    expect(service.discoverFeeds).toHaveBeenCalledWith('https://example.com/');
+
+    service.discoverFeeds.mockClear();
+    for (const url of ['http://10.0.0.1/', 'http://localhost/', undefined]) {
+      await request(app.getHttpServer())
+        .post('/feeds/discover')
+        .send({ url })
+        .expect(400);
+    }
+    expect(service.discoverFeeds).not.toHaveBeenCalled();
   });
 
   it('delegates subscribe without name and with SelectorsDto aliases (url/imageUrl/date/author)', async () => {

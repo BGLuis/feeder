@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -39,6 +40,7 @@ import {
 } from './dto/feeds.dto';
 import { runTestSource, TestSourceResult } from './source-preview.helper';
 import { FaviconAsset, fetchSiteFavicon } from './favicon.helper';
+import { DiscoveredFeed, discoverFeeds } from './feed-discovery.helper';
 
 @Injectable()
 export class FeedsService {
@@ -440,6 +442,23 @@ export class FeedsService {
         throw new BadRequestException(err.message);
       }
       return null;
+    }
+  }
+
+  async discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    const allowedHosts =
+      this.configService?.get<string>('SSRF_ALLOWED_HOSTS', '') ??
+      process.env.SSRF_ALLOWED_HOSTS ??
+      '';
+    try {
+      return await discoverFeeds(url, allowedHosts);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new BadRequestException(err.message);
+      }
+      throw new BadGatewayException(
+        `Could not read the page: ${(err as Error).message}`,
+      );
     }
   }
 
