@@ -237,12 +237,16 @@ export function matchArticleToCluster(
 export function selectRepresentativeArticle(
   articles: ClusterCandidate[],
 ): ClusterCandidate {
-  return [...articles].sort((a, b) => {
-    const contentDiff =
-      stripHtml(b.content).length - stripHtml(a.content).length;
-    if (contentDiff !== 0) return contentDiff;
-    return a.publishedAt.getTime() - b.publishedAt.getTime();
-  })[0];
+  const ranked = articles.map((article) => ({
+    article,
+    length: stripHtml(article.content).length,
+  }));
+  ranked.sort(
+    (a, b) =>
+      b.length - a.length ||
+      a.article.publishedAt.getTime() - b.article.publishedAt.getTime(),
+  );
+  return ranked[0].article;
 }
 
 export function deriveTopicLabel(articles: { title: string }[]): string {

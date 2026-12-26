@@ -172,5 +172,23 @@ describe('Clustering & SimHash Algorithm', () => {
       const label = deriveTopicLabel([a, b]);
       expect(label.length).toBeGreaterThan(5);
     });
+
+    it('prefers the earliest article when lengths tie, and reads each content once', () => {
+      let reads = 0;
+      const articles = Array.from({ length: 50 }, (_, i) => ({
+        id: `a${i}`,
+        title: 'Title',
+        get content() {
+          reads++;
+          return '<p>Same text</p>';
+        },
+        sourceId: 's1',
+        sourceName: 'S1',
+        publishedAt: new Date(Date.UTC(2026, 9, 1, 0, (i + 25) % 50)),
+      }));
+
+      expect(selectRepresentativeArticle(articles).id).toBe('a25');
+      expect(reads).toBe(articles.length);
+    });
   });
 });

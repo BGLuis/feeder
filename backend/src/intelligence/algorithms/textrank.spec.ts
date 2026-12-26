@@ -11,6 +11,20 @@ describe('TextRank Extractive Summarization', () => {
     expect(sentences[1]).toContain('12.5%');
   });
 
+  it.each(['\uE0010\uE002', '&#57345;0&#57346;'])(
+    'does not expand URL placeholders written in the article (%j)',
+    (placeholder) => {
+      const url = `https://example.com/${'a-'.repeat(1_000)}`;
+      const sentences = segmentSentences(
+        `Read more at ${url}\n${placeholder} some other words here`,
+      );
+      expect(sentences).toEqual([
+        `Read more at ${url}`,
+        '0 some other words here',
+      ]);
+    },
+  );
+
   it('returns top 3 original sentences in original order with zero hallucination', () => {
     const article = [
       'Global semiconductor manufacturers are expanding fabrication capacity across Europe and North America to prevent future supply chain bottlenecks.',
