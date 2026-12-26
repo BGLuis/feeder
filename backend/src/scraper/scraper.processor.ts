@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue } from 'bullmq';
 
-import Parser = require('rss-parser');
+import Parser = require('../feeds/feed-parser');
 
 import { Browser, chromium } from 'playwright';
 import { DataSource, In, Repository } from 'typeorm';
@@ -13,6 +13,7 @@ import {
   findOptionalRepository,
 } from '../alerts/alerts.service';
 import { decryptSecret } from '../common/crypto/secret-box';
+import { findTags, readSocialImage, stripTags } from '../common/html/tags';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
 import { Article } from '../feeds/entities/article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
@@ -220,8 +221,7 @@ function largestFromSrcset(srcset: string | null | undefined): string | null {
  * higher-resolution source than the bare `src`.
  */
 function pickLargestImgFromHtml(html: string): string | null {
-  const tags = String(html).match(/<img[^>]+>/gi);
-  if (!tags) return null;
+  const tags = findTags(String(html), 'img');
   let best: { url: string; width: number } | null = null;
   let firstAny: string | null = null;
   for (const tag of tags) {
@@ -550,9 +550,7 @@ export class ScraperProcessor
 
         const anyItem = item as any;
         const rawContent = anyItem['content:encoded'] || item.content || '';
-        const strippedContent = String(rawContent)
-          .replace(/<[^>]+>/g, '')
-          .trim();
+        const strippedContent = stripTags(String(rawContent)).trim();
         const now = new Date();
         const parsedDate = item.pubDate ? new Date(item.pubDate) : null;
         let publishedAt =
@@ -610,9 +608,7 @@ export class ScraperProcessor
 
       const rawContent =
         anyItem['content:encoded'] || item.content || ytDescription || '';
-      const strippedContent = String(rawContent)
-        .replace(/<[^>]+>/g, '')
-        .trim();
+      const strippedContent = stripTags(String(rawContent)).trim();
 
       const article = new Article();
       article.title = clamp(item.title, TITLE_MAX) || 'Untitled';
@@ -802,10 +798,7 @@ export class ScraperProcessor
         ? getByDotPath(entry, apiConfig.contentPath)
         : (getByDotPath(entry, 'content') ??
           getByDotPath(entry, 'description'));
-      const content = clamp(
-        toScalarString(rawContent).replace(/<[^>]+>/g, ''),
-        CONTENT_MAX,
-      );
+      const content = clamp(stripTags(toScalarString(rawContent)), CONTENT_MAX);
 
       const rawImage = apiConfig.imagePath
         ? getByDotPath(entry, apiConfig.imagePath)
@@ -1547,20 +1540,7 @@ export class ScraperProcessor
 
       const buf = Buffer.from(await res.arrayBuffer());
       const html = buf.subarray(0, OG_HTML_SCAN_BYTES).toString('utf8');
-      const head = html.split(/<\/head>/i)[0] ?? html;
-
-      const raw =
-        head.match(
-          /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["'][^>]*\scontent=["']([^"']+)["']/i,
-        )?.[1] ??
-        head.match(
-          /<meta[^>]+\scontent=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i,
-        )?.[1] ??
-        head.match(
-          /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
-        )?.[1] ??
-        null;
-
+      const raw = readSocialImage(html);
       return raw ? sanitizeImageUrl(raw, pageUrl) : null;
     } catch {
       return null;

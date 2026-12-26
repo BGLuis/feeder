@@ -1,6 +1,6 @@
-import Parser = require('rss-parser');
 import { chromium } from 'playwright';
 import { decryptSecret } from '../common/crypto/secret-box';
+import { stripTags } from '../common/html/tags';
 import {
   assertUrlAllowed,
   safeFetch,
@@ -8,6 +8,7 @@ import {
 } from '../common/net/ssrf-guard';
 import { ApiConfigDto, SelectorsDto, TestSourceDto } from './dto/feeds.dto';
 import { SourceType } from './entities/source.entity';
+import Parser = require('./feed-parser');
 
 export interface PreviewItem {
   title: string;
@@ -257,8 +258,7 @@ async function testRssSource(
     .map((item) => ({
       title: String(item.title || 'Untitled').slice(0, 512),
       url: String(item.link || dto.url),
-      content: (item.contentSnippet || item.content || '')
-        .replace(/<[^>]+>/g, '')
+      content: stripTags(item.contentSnippet || item.content || '')
         .trim()
         .slice(0, 500),
       imageUrl: (item as any).enclosure?.url ?? null,
