@@ -50,4 +50,11 @@ describe('extractTextFromHtml', () => {
       expect(performance.now() - start).toBeLessThan(1_500);
     }
   });
+
+  it('stops reading nested matches again when they hold no text', () => {
+    const html = '<b>'.repeat((3 * 1024 * 1024) / 3);
+    const start = performance.now();
+    extractTextFromHtml(html, 'b');
+    expect(performance.now() - start).toBeLessThan(3_000);
+  });
 });

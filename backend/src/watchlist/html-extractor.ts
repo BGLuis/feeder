@@ -9,8 +9,10 @@ interface HtmlNode {
 // The limit browsers apply. Hostile pages nest without end, and the cost of
 // walking and matching grows with the depth.
 const MAX_TREE_DEPTH = 512;
-// A selector that matches nested elements repeats their text once per level.
-const MAX_TEXT_CHARS = 5 * 1024 * 1024;
+// A selector that matches nested elements reads them again once per level. The
+// largest page has fewer elements and characters than these limits.
+const MAX_TEXT_CHARS = 10 * 1024 * 1024;
+const MAX_VISITS = 5_000_000;
 
 const VOID_TAGS = new Set([
   'area',
@@ -335,12 +337,13 @@ function querySelectorAll(root: HtmlNode, selector: string): HtmlNode[] {
 function collectText(nodes: HtmlNode[]): string {
   const out: string[] = [];
   let length = 0;
+  let visits = 0;
   const push = (text: string) => {
     out.push(text);
     length += text.length;
   };
   const visit = (node: HtmlNode) => {
-    if (length > MAX_TEXT_CHARS) return;
+    if (length > MAX_TEXT_CHARS || ++visits > MAX_VISITS) return;
     if (BLOCK_TAGS.has(node.tag)) push('\n');
     node.textParts.forEach(push);
     node.children.forEach(visit);
