@@ -76,6 +76,13 @@ describe('OpmlService', () => {
       }))
       .sort((a, b) => a.url.localeCompare(b.url));
 
+  const markAsFetched = async (url: string) => {
+    const source = await store.sourceRepository.findOne({
+      where: { url, isPrivate: false },
+    });
+    source!.lastFetchAt = new Date();
+  };
+
   it('gives another user the same URLs, tags and names when an export is imported', async () => {
     await store.feeds.subscribe('ana', {
       url: 'https://a.example/rss?x=1&y="2"',
@@ -278,8 +285,7 @@ describe('OpmlService', () => {
 
   it('does not fetch a feed that was already fetched, which would push back its schedule', async () => {
     await store.feeds.subscribe('bia', { url: 'https://known.example/rss' });
-    const [{ source }] = await store.feeds.findAll('bia');
-    source.lastFetchAt = new Date();
+    await markAsFetched('https://known.example/rss');
     store.queue.add.mockClear();
 
     const result = await store.opml.importFeeds(
@@ -295,8 +301,7 @@ describe('OpmlService', () => {
 
   it('does not make a new feed wait for the fetches that known feeds skip', async () => {
     await store.feeds.subscribe('bia', { url: 'https://known.example/rss' });
-    const [{ source }] = await store.feeds.findAll('bia');
-    source.lastFetchAt = new Date();
+    await markAsFetched('https://known.example/rss');
     store.queue.add.mockClear();
 
     await store.opml.importFeeds(
