@@ -88,7 +88,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      # Migrations run before the API answers, and an index on a large table takes minutes.
+      start_period: 300s
     restart: unless-stopped
     logging:
       driver: 'json-file'
