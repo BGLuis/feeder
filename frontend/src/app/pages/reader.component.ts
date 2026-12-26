@@ -611,6 +611,10 @@ export class ReaderComponent implements OnInit, OnDestroy {
   });
 
   visibleGroups = computed<ArticleGroup[]>(() => {
+    if (this.searchQuery().trim()) {
+      const items = this.filtered();
+      return items.length ? [{ label: this.t('TIMELINE.SEARCH_RESULTS', 'Search results'), items }] : [];
+    }
     const groups: ArticleGroup[] = [];
     let current: ArticleGroup | null = null;
     for (const a of this.filtered()) {

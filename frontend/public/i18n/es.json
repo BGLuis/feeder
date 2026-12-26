@@ -278,7 +278,8 @@
     "LOAD_MORE_ERROR": "No se pudieron cargar más artículos",
     "CLUSTER_TITLE": "Historia Agrupada",
     "CLUSTER_SUBTITLE": "{{count}} artículos sobre este tema",
-    "CLUSTER_ERROR": "No se pudieron cargar las fuentes agrupadas"
+    "CLUSTER_ERROR": "No se pudieron cargar las fuentes agrupadas",
+    "SEARCH_RESULTS": "Resultados de la búsqueda"
   },
   "WEBHOOKS": {
     "TITLE": "Configuración de Webhooks",

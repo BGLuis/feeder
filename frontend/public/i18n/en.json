@@ -278,7 +278,8 @@
     "LOAD_MORE_ERROR": "Could not load more articles",
     "CLUSTER_TITLE": "Clustered Story",
     "CLUSTER_SUBTITLE": "{{count}} articles covering this story",
-    "CLUSTER_ERROR": "Could not load clustered sources"
+    "CLUSTER_ERROR": "Could not load clustered sources",
+    "SEARCH_RESULTS": "Search results"
   },
   "WEBHOOKS": {
     "TITLE": "Webhooks Configuration",
