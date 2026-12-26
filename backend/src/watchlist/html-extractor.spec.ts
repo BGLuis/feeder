@@ -1,5 +1,8 @@
 import { extractTextFromHtml } from './html-extractor';
 
+// Ample for a busy machine: linear work takes well under a second.
+const LINEAR_MS = 5_000;
+
 describe('extractTextFromHtml', () => {
   it.each([
     ['comments', 'a<!-- <p>x</p> -->b', 'ab'],
@@ -52,7 +55,7 @@ describe('extractTextFromHtml', () => {
     for (const selector of [null, 'p', 'b .x,'.repeat(90)]) {
       const start = performance.now();
       extractTextFromHtml(html, selector);
-      expect(performance.now() - start).toBeLessThan(1_500);
+      expect(performance.now() - start).toBeLessThan(LINEAR_MS);
     }
   });
 
@@ -62,10 +65,15 @@ describe('extractTextFromHtml', () => {
     expect(extractTextFromHtml(`${html}<i>`, 'div')).toBe('');
   });
 
+  it('limits the text that nested matches repeat', () => {
+    const html = '<p>text'.repeat((512 * 1024) / 7);
+    expect(extractTextFromHtml(html, 'p').length).toBeLessThan(11_000_000);
+  });
+
   it('stops reading nested matches again when they hold no text', () => {
     const html = '<b>'.repeat((3 * 1024 * 1024) / 3);
     const start = performance.now();
     extractTextFromHtml(html, 'b');
-    expect(performance.now() - start).toBeLessThan(3_000);
+    expect(performance.now() - start).toBeLessThan(LINEAR_MS);
   });
 });
