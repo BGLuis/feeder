@@ -108,7 +108,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
         </div>
       </div>
 
-      <div class="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 sm:text-right shrink-0">
+      <div class="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 sm:text-right shrink-0">
         @if (health() === 'failing') {
           <app-badge
             [label]="'FEED.FETCH_FAILED' | translate"
