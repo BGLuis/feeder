@@ -1335,6 +1335,29 @@ describe('ScraperProcessor', () => {
       expect(row.lastError).toContain('responded 304');
     });
 
+    it('reports a 304 of a redirect target as a failure', async () => {
+      row.etag = '"v1"';
+      safeFetchMock.mockResolvedValueOnce({
+        ...notModified(),
+        url: 'https://elsewhere.example/rss',
+      });
+
+      await expect(fetchFeed()).rejects.toThrow('responded 304');
+
+      expect(row.lastError).toContain('responded 304');
+    });
+
+    it('stores the validators of a source URL with a fragment', async () => {
+      row.url = `${rssSource.url}#news`;
+      safeFetchMock.mockResolvedValueOnce(
+        feedResponse('<rss/>', { etag: '"v1"' }),
+      );
+
+      await processor.process(job({ sourceId: 'src-1', url: row.url }));
+
+      expect(row.etag).toBe('"v1"');
+    });
+
     it('clears an earlier error on a 304', async () => {
       Object.assign(row, {
         etag: '"v1"',

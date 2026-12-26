@@ -534,7 +534,16 @@ export class ScraperProcessor
       },
       this.allowedHosts,
     );
-    if (res.status === 304 && (source.etag || source.lastModified)) {
+    // safeFetch strips the validators on a redirect, so only an answer from the
+    // requested URL can be a 304 to them. Response.url has no fragment.
+    const requested = new URL(url);
+    requested.hash = '';
+    const redirected = res.url !== requested.href;
+    if (
+      res.status === 304 &&
+      !redirected &&
+      (source.etag || source.lastModified)
+    ) {
       await res.body?.cancel();
       return [];
     }
@@ -548,7 +557,7 @@ export class ScraperProcessor
     // Only in memory here; process() persists them once the run succeeded.
     // They describe the URL that answered, which is not the source's after a
     // redirect or when the source was edited while this job was queued.
-    const fromSourceUrl = url === source.url && res.url === new URL(url).href;
+    const fromSourceUrl = url === source.url && !redirected;
     source.etag = fromSourceUrl
       ? storableValidator(res.headers.get('etag'))
       : null;
