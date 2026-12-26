@@ -697,6 +697,7 @@ describe('FeedsService', () => {
         andWhere: jest.fn().mockReturnThis(),
         groupBy: jest.fn().mockReturnThis(),
         orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
         skip: jest.fn().mockReturnThis(),
         take: jest.fn().mockReturnThis(),
         getManyAndCount: jest.fn().mockResolvedValue([rows, total]),
@@ -760,6 +761,79 @@ describe('FeedsService', () => {
       );
       expect(res.data[0].source).toMatchObject({ id: 'src-1', name: 'Src' });
       expect(JSON.stringify(res)).not.toMatch(/selectors|apiConfig|secret/);
+    });
+
+    async function searchCondition(search: string) {
+      const articleQb = buildQb([]);
+      subscriptionRepository.createQueryBuilder.mockReturnValue({
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        leftJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([{ source: { id: 'src-1' } }]),
+      });
+      articleRepository.createQueryBuilder.mockReturnValue(articleQb);
+      await service.getArticles('user-1', { search });
+      return articleQb.andWhere.mock.calls[0] as [
+        string,
+        Record<string, string>,
+      ];
+    }
+
+    it.each([
+      ['a 4-letter word', 'rust', 'rust'],
+      ['a 3-letter word, the shortest InnoDB indexes', 'gpt', 'gpt'],
+      ['a dotted term', 'node.js', 'node'],
+      ['a hyphenated term', 'gpt-4', 'gpt'],
+      ['an operator that is a syntax error for InnoDB', 'rust *', 'rust'],
+      ['a searchable word next to a CJK one', 'openai 東京', 'openai'],
+      ['a word with combining vowel signs', 'सरकार', 'सरकार'],
+      [
+        'the meaningful words of a Portuguese phrase',
+        'por que a inflação não cai',
+        'inflação cai',
+      ],
+      [
+        'the meaningful words of an accented Spanish question',
+        'por qué sube la inflación',
+        'sube inflación',
+      ],
+      [
+        'the meaningful words of Portuguese typed without accents',
+        'nao sobe mas cai, por quê',
+        'sobe cai',
+      ],
+      [
+        'words that differ from a function word only by an accent',
+        'Pará pôr uña',
+        'Pará pôr uña',
+      ],
+      [
+        'the meaningful words of a Spanish phrase',
+        'Una guía para las elecciones',
+        'guía elecciones',
+      ],
+    ])('uses MATCH for %s', async (_case, search, words) => {
+      const [sql, params] = await searchCondition(search);
+      expect(sql).toContain('MATCH(article.title, article.content)');
+      expect(sql).not.toContain('LIKE');
+      expect(Object.values(params)).toEqual([words]);
+    });
+
+    it.each([
+      ['a 2-letter word', 'ai'],
+      ['only stopwords', 'The Who'],
+      ['only Portuguese function words', 'Para que não'],
+      ['only punctuation around a short word', 'c++'],
+      ['only an operator', '*'],
+      ['Chinese', '人工智能'],
+      ['Japanese', 'ニュース速報'],
+      ['Korean', '인공지능'],
+      ['Thai', 'ประเทศไทย'],
+    ])('falls back to LIKE for %s', async (_case, search) => {
+      const [sql, params] = await searchCondition(search);
+      expect(sql).toContain('LIKE');
+      expect(sql).not.toContain('MATCH');
+      expect(Object.values(params)).toEqual([`%${search}%`]);
     });
 
     it('filters whole tag with FIND_IN_SET', async () => {

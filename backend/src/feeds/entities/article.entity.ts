@@ -35,6 +35,7 @@ export interface ArticleEntityMention {
 // migration after cleaning those up. App-level dedupe + an ER_DUP_ENTRY catch
 // in ScraperProcessor.saveArticle still guard against races.
 @Index(['source', 'url'])
+@Index(['title', 'content'], { fulltext: true })
 export class Article {
   @PrimaryGeneratedColumn('uuid')
   id: string;

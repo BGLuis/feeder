@@ -46,6 +46,7 @@ import {
   toSubscriptionResponse,
 } from './source-response.helper';
 import { DiscoveredFeed, discoverFeeds } from './feed-discovery.helper';
+import { fullTextWords } from './article-search.helper';
 
 @Injectable()
 export class FeedsService {
@@ -327,9 +328,20 @@ export class FeedsService {
       .leftJoinAndSelect('article.userStates', 'uas', 'uas.user = :userId', {
         userId,
       })
-      .where('source.id IN (:...sourceIds)', { sourceIds });
+      .where('source.id IN (:...sourceIds)', { sourceIds })
+      .orderBy('article.publishedAt', 'DESC');
 
-    if (search) {
+    const searchWords = search ? fullTextWords(search) : '';
+    if (searchWords) {
+      const relevance =
+        'MATCH(article.title, article.content) AGAINST (:searchWords IN NATURAL LANGUAGE MODE)';
+      articleQuery
+        .andWhere(relevance, { searchWords })
+        .addSelect(relevance, 'relevance')
+        .orderBy('relevance', 'DESC')
+        .addOrderBy('article.publishedAt', 'DESC')
+        .addOrderBy('article.id', 'ASC');
+    } else if (search) {
       articleQuery.andWhere(
         '(LOWER(article.title) LIKE LOWER(:search) OR LOWER(article.content) LIKE LOWER(:search))',
         { search: `%${search}%` },
@@ -351,7 +363,6 @@ export class FeedsService {
 
     if (!clustered && view !== 'for_you') {
       const [rows, total] = await articleQuery
-        .orderBy('article.publishedAt', 'DESC')
         .skip((page - 1) * limit)
         .take(limit)
         .getManyAndCount();
@@ -375,10 +386,12 @@ export class FeedsService {
       };
     }
 
-    const candidates = await articleQuery
-      .orderBy('article.publishedAt', 'DESC')
-      .take(500)
-      .getMany();
+    const candidates = await articleQuery.take(500).getMany();
+    const candidateRank = new Map(candidates.map((a, i) => [a.id, i]));
+    const byCandidateRank = (
+      a: { article: Article },
+      b: { article: Article },
+    ) => candidateRank.get(a.article.id)! - candidateRank.get(b.article.id)!;
 
     let working: Array<{
       article: Article;
@@ -404,17 +417,14 @@ export class FeedsService {
           grouped.set(article.clusterId, { article, clusterCount: 1 });
         }
       }
-      working = [...unclustered, ...grouped.values()].sort((a, b) => {
-        const ta = a.article.publishedAt?.getTime() ?? 0;
-        const tb = b.article.publishedAt?.getTime() ?? 0;
-        return tb - ta;
-      });
+      working = [...unclustered, ...grouped.values()].sort(byCandidateRank);
     } else {
       working = candidates.map((article) => ({ article }));
     }
 
     if (view === 'for_you') {
       working = await this.rankForYou(userId, working);
+      if (searchWords) working.sort(byCandidateRank);
     }
 
     const total = working.length;
