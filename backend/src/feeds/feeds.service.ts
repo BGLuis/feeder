@@ -696,6 +696,11 @@ export class FeedsService {
     if (patch.feedback !== undefined) state.feedback = patch.feedback;
 
     const saved = await this.userArticleStateRepository.save(state);
+    // Retention may have deleted the article meanwhile; the save above then
+    // updates no row and still resolves.
+    if (!(await this.articleRepository.findOne({ where: { id: articleId } }))) {
+      throw new NotFoundException('Article not found');
+    }
     return {
       articleId,
       isRead: saved.isRead,

@@ -4,6 +4,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { FeedsController } from './feeds.controller';
 import { FeedsService } from './feeds.service';
 import { FeedsScheduler } from './feeds.scheduler';
+import { ArticleRetentionService } from './article-retention.service';
 import { Source } from './entities/source.entity';
 import { Subscription } from './entities/subscription.entity';
 import { Article } from './entities/article.entity';
@@ -30,7 +31,7 @@ import { AuthModule } from '../auth/auth.module';
     AuthModule,
   ],
   controllers: [FeedsController],
-  providers: [FeedsService, FeedsScheduler],
+  providers: [FeedsService, FeedsScheduler, ArticleRetentionService],
   exports: [FeedsService],
 })
 export class FeedsModule {}
