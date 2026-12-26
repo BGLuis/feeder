@@ -234,6 +234,35 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
         });
       });
 
+      it('withholds the details of a private source', async () => {
+        const url = 'https://private.example/rss?token=s3cret';
+        await ds.getRepository(Source).save({
+          id: 'src-private',
+          name: 'My bank',
+          url,
+          isPrivate: true,
+          selectors: { script: 'private-script' },
+          apiConfig: { headers: 'private-headers' },
+          lastError: `Feed ${url} responded 401`,
+          lastErrorAt: new Date('2026-01-01T10:00:00Z'),
+        });
+
+        const failing = await adminService().getFailingSources();
+
+        expect(failing).toEqual([
+          expect.objectContaining({
+            id: 'src-private',
+            isPrivate: true,
+            name: null,
+            url: null,
+            lastError: null,
+          }),
+        ]);
+        expect(JSON.stringify(failing)).not.toMatch(
+          /s3cret|My bank|selectors|apiConfig|private-script|private-headers/,
+        );
+      });
+
       it('a source leaves the list once a fetch succeeds', async () => {
         let status = 500;
         const server = createServer((_req, res) => {
