@@ -206,6 +206,7 @@ describe('FeedsController', () => {
 
     await post({}).expect(400);
     await post({ before: 'yesterday' }).expect(400);
+    await post({ before: '+010000-01-01T00:00:00Z' }).expect(400);
     await post({ before: '2026-01-01', sourceId: 'nope' }).expect(400);
     expect(service.markArticlesRead).not.toHaveBeenCalled();
 

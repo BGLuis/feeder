@@ -352,7 +352,7 @@ describe('FeedsService', () => {
   });
 
   describe('getStats', () => {
-    it('computes unreadCount, savedCount, sourcesCount, tagsCount and perTagCounts', async () => {
+    it('computes the counters, leaving feeds hidden from the timeline out of the unread ones', async () => {
       subscriptionRepository.find.mockResolvedValueOnce([
         {
           id: 'sub-1',
@@ -365,6 +365,13 @@ describe('FeedsService', () => {
           isPaused: true,
           tags: ['tech'],
           source: { id: 'src-2' },
+        },
+        {
+          id: 'sub-3',
+          isPaused: false,
+          hideFromTimeline: true,
+          tags: ['tech'],
+          source: { id: 'src-3' },
         },
       ]);
 
@@ -386,6 +393,7 @@ describe('FeedsService', () => {
         getRawMany: jest.fn().mockResolvedValue([
           { sourceId: 'src-1', totalCount: '10', unreadCount: '6' },
           { sourceId: 'src-2', totalCount: '5', unreadCount: '2' },
+          { sourceId: 'src-3', totalCount: '100', unreadCount: '100' },
         ]),
       };
       articleRepository.createQueryBuilder.mockReturnValue(artQb);
@@ -395,11 +403,11 @@ describe('FeedsService', () => {
       expect(stats).toEqual({
         unreadCount: 8,
         savedCount: 4,
-        sourcesCount: 1,
+        sourcesCount: 2,
         tagsCount: 2,
         perTagCounts: [
           { tag: 'ai', count: 10, unreadCount: 6 },
-          { tag: 'tech', count: 15, unreadCount: 8 },
+          { tag: 'tech', count: 115, unreadCount: 8 },
         ],
       });
     });

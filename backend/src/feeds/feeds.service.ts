@@ -200,7 +200,7 @@ export class FeedsService {
           const stats = countsBySource.get(srcId);
           if (stats) {
             count += stats.total;
-            tagUnread += stats.unread;
+            if (visibleTimelineSourceIds.has(srcId)) tagUnread += stats.unread;
           }
         }
         return { tag, count, unreadCount: tagUnread };

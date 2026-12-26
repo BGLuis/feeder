@@ -189,6 +189,21 @@ describe('Article read/saved state against MySQL (e2e)', () => {
     });
   });
 
+  it('the unread count of a tag reaches zero once the tag is marked read, even with a hidden feed in it', async () => {
+    await ds.query(
+      "UPDATE subscription SET tags = 'tech' WHERE id = 'sub-hidden'",
+    );
+    const unreadTech = async () =>
+      (await service.getStats(me)).perTagCounts.find((t) => t.tag === 'tech')
+        ?.unreadCount;
+    expect(await unreadTech()).toBe(2);
+
+    await service.markArticlesRead(me, { before: new Date(), tag: 'tech' });
+
+    expect(await unreadTech()).toBe(0);
+    expect(await idsWith('isRead')).toEqual(['tech-new', 'tech-old']);
+  });
+
   it('import sets flags, never clears them, and ignores what the user does not follow', async () => {
     await service.setArticleRead(me, 'tech-old', true);
     await service.setArticleSaved(me, 'news-old', true);
