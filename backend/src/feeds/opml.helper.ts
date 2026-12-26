@@ -65,7 +65,9 @@ export async function parseOpml(file: Buffer): Promise<OpmlFeed[]> {
       attrNameProcessors: [(name) => name.toLowerCase()],
     })) as OpmlDocument | null;
   } catch {
-    throw new BadRequestException('The file is not valid UTF-8 XML');
+    throw new BadRequestException(
+      'The file is not valid UTF-8 XML, or has oversized declarations',
+    );
   }
   if (document?.opml === undefined) {
     throw new BadRequestException('The file is not an OPML document');

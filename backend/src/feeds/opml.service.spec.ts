@@ -414,6 +414,19 @@ describe('OpmlService', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it('rejects at once a feed whose address has a very long host', async () => {
+    const host = Array.from({ length: 170_000 }, (_, i) =>
+      String.fromCharCode(0x4e00 + (i % 20_000)),
+    ).join('');
+    const started = Date.now();
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(outline(`https://${host}/`) + outline('https://a.example/rss')),
+    );
+    expect(result).toMatchObject({ imported: 1, rejected: [{}] });
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('survives a file made of nested folders only', async () => {
     const depth = 15_000;
     const folders = Array.from(
