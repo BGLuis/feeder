@@ -269,13 +269,17 @@ export class AdminService implements OnModuleDestroy {
         .getMany();
 
       return recentSources.map((s) => {
+        const name = s.isPrivate ? `private:${s.id}` : s.name;
         if (s.lastError && s.lastErrorAt) {
-          return `[${s.lastErrorAt.toISOString()}] ERROR source=${s.name} (${s.url}): ${s.lastError}`;
+          const detail = s.isPrivate
+            ? 'fetch failed'
+            : `(${s.url}): ${s.lastError}`;
+          return `[${s.lastErrorAt.toISOString()}] ERROR source=${name} ${detail}`;
         }
         const ts = s.lastFetchAt
           ? s.lastFetchAt.toISOString()
           : new Date().toISOString();
-        return `[${ts}] INFO source=${s.name} synced (misses=${s.consecutiveMisses ?? 0})`;
+        return `[${ts}] INFO source=${name} synced (misses=${s.consecutiveMisses ?? 0})`;
       });
     } catch {
       return [];

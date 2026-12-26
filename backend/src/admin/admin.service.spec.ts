@@ -100,6 +100,21 @@ describe('AdminService', () => {
           lastFetchAt: new Date('2026-01-01T00:00:00Z'),
           consecutiveMisses: 0,
         },
+        {
+          id: 'src-private',
+          name: 'My bank',
+          url: 'https://private.example/rss?token=s3cret',
+          isPrivate: true,
+          lastError:
+            'Feed https://private.example/rss?token=s3cret responded 401',
+          lastErrorAt: new Date('2026-01-01T00:00:00Z'),
+        },
+        {
+          id: 'src-private-ok',
+          name: 'My bank',
+          isPrivate: true,
+          lastFetchAt: new Date('2026-01-01T00:00:00Z'),
+        },
       ]),
     };
 
@@ -121,6 +136,10 @@ describe('AdminService', () => {
     expect(overview.queues.webhooks.failed).toBe(1);
     expect(overview.queues.intelligence.waiting).toBe(2);
     expect(overview.recentLogs[0]).toContain('TechFeed');
+    expect(overview.recentLogs[1]).toContain(
+      'ERROR source=private:src-private',
+    );
+    expect(overview.recentLogs.join()).not.toMatch(/s3cret|My bank/);
   });
 
   it('fetchAllActiveSources enqueues only sources with active (non-paused) subscriptions', async () => {
