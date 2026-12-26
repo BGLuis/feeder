@@ -27,7 +27,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
   ],
   template: `
     <div
-      class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 rounded-[inherit] group"
+      class="flex flex-col @2xl:flex-row @2xl:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 rounded-[inherit] group"
     >
       <div class="flex items-center gap-4 min-w-0 flex-1">
         <app-source-mark
@@ -108,7 +108,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
         </div>
       </div>
 
-      <div class="flex flex-wrap sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1 sm:text-right shrink-0">
+      <div class="flex flex-wrap @2xl:flex-col items-center @2xl:items-end justify-between @2xl:justify-center gap-1 @2xl:text-right shrink-0">
         @if (health() === 'failing') {
           <app-badge
             [label]="'FEED.FETCH_FAILED' | translate"
@@ -123,7 +123,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
           ></app-badge>
         } @else {
           <app-badge
-            [label]="'FEED.WAITING_FIRST_FETCH' | translate"
+            [label]="'FEED.WAITING' | translate"
             tone="neutral"
             [dot]="true"
           ></app-badge>
@@ -131,12 +131,13 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
 
         @if (nextFetchTime() && !feed().isPaused) {
           <span class="text-xs text-text-tertiary whitespace-nowrap">
-            {{ (health() === 'failing' ? 'FEED.NEXT_RETRY' : 'FEED.NEXT_FETCH') | translate }}: {{ nextFetchTime() }}
+            {{ (health() === 'failing' ? 'FEED.NEXT_RETRY' : 'FEED.NEXT_FETCH') | translate }}:
+            <span class="@2xl:block">{{ nextFetchTime() }}</span>
           </span>
         }
       </div>
 
-      <div class="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+      <div class="flex items-center gap-1.5 shrink-0 self-end @2xl:self-center">
         <button
           type="button"
           (click)="refresh.emit(feed())"

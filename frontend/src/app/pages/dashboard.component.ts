@@ -325,7 +325,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           </app-empty-state>
         } @else {
           <div
-            class="rounded-2xl border border-border-default bg-bg-surface shadow-elevation-1 divide-y divide-border-subtle"
+            class="@container rounded-2xl border border-border-default bg-bg-surface shadow-elevation-1 divide-y divide-border-subtle"
           >
             @for (feed of filteredFeeds(); track feed.id || feed.source?.url) {
               <app-subscription-row

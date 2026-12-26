@@ -50,11 +50,11 @@ describe('SubscriptionRowComponent source health', () => {
   });
 
   it('shows waiting until the first fetch, and failing when that first fetch fails', () => {
-    expect(render({ lastFetchAt: null }).textContent).toContain('Waiting for first fetch');
+    expect(render({ lastFetchAt: null }).textContent).toContain('Waiting');
 
     const row = render({ lastFetchAt: null, lastError: 'timeout' });
     expect(row.textContent).toContain('Fetch failed');
-    expect(row.textContent).not.toContain('Waiting for first fetch');
+    expect(row.textContent).not.toContain('Waiting');
   });
 
   it('opens the full error and its time on keyboard focus and closes it with Escape', () => {
