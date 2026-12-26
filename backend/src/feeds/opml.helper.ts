@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { Builder, parseStringPromise } from 'xml2js';
+import { hasCostlyDeclarations } from '../common/xml/declarations';
 
 export interface OpmlFeed {
   url: string;
@@ -59,6 +60,7 @@ export async function parseOpml(file: Buffer): Promise<OpmlFeed[]> {
   let document: OpmlDocument | null;
   try {
     const xml = new TextDecoder('utf-8', { fatal: true }).decode(file);
+    if (hasCostlyDeclarations(xml)) throw new Error('Oversized declarations');
     document = (await parseStringPromise(xml, {
       attrNameProcessors: [(name) => name.toLowerCase()],
     })) as OpmlDocument | null;

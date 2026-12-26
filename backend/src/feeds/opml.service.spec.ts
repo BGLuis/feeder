@@ -403,6 +403,17 @@ describe('OpmlService', () => {
     expect(await listFeeds('ana')).toEqual([]);
   });
 
+  it.each([
+    ['one long declaration', `<!${'a'.repeat(128 * 1024)}>`],
+    ['many shorter ones', `<!${'\u0390'.repeat(1_990)}>`.repeat(100)],
+  ])('answers 400 at once to a file with %s', async (_name, content) => {
+    const started = Date.now();
+    await expect(store.opml.importFeeds('ana', file(content))).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it('survives a file made of nested folders only', async () => {
     const depth = 15_000;
     const folders = Array.from(
