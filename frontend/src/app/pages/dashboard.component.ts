@@ -325,7 +325,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           </app-empty-state>
         } @else {
           <div
-            class="rounded-2xl border border-border-default bg-bg-surface overflow-hidden shadow-elevation-1 divide-y divide-border-subtle"
+            class="@container rounded-2xl border border-border-default bg-bg-surface overflow-hidden shadow-elevation-1 divide-y divide-border-subtle"
           >
             @for (feed of filteredFeeds(); track feed.id || feed.source?.url) {
               <app-subscription-row
@@ -447,7 +447,14 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
             [templates]="selectorTemplates"
             (codeChange)="tempSelectorsJson = $event"
           ></app-code-editor>
-          <p class="text-xs text-text-tertiary">{{ 'DASHBOARD.SELECTORS_HINT' | translate }}</p>
+          <p class="text-xs text-text-tertiary">
+            {{
+              (editingFeed()?.source?.hasHiddenConfig
+                ? 'FEED.HIDDEN_CONFIG_HINT'
+                : 'DASHBOARD.SELECTORS_HINT'
+              ) | translate
+            }}
+          </p>
         </div>
 
         <!-- Delivery Mode & Pause -->
@@ -780,17 +787,22 @@ export class DashboardComponent implements OnInit {
       selectorsObj = null;
     }
 
+    // Any source field in the request makes the API replace a shared source with
+    // a private copy, so only the ones the user changed are sent.
+    const changed = <T>(value: T, original: T) => (value === original ? undefined : value);
+
     this.isSaving.set(true);
     try {
       const tagsArray = this.editCurrentTags();
       await this.feedsService.updateSubscription(feed.id!, {
         customName: newName,
         tags: tagsArray.length > 0 ? tagsArray : ['default'],
-        url: newUrl,
-        selectors: selectorsObj,
+        url: changed(newUrl, feed.source?.url),
+        selectors:
+          newSelectorsStr.trim() === this.getSelectorsJson(feed) ? undefined : selectorsObj,
         isPaused: this.editIsPaused(),
         hideFromTimeline: this.editHideFromTimeline(),
-        deliveryMode: this.editDeliveryMode(),
+        deliveryMode: changed(this.editDeliveryMode(), feed.source?.deliveryMode || 'INDIVIDUAL'),
       });
       await this.loadFeeds();
       this.closeEditModal();

@@ -53,12 +53,13 @@ export interface FeedSubscription {
     selectors?: Record<string, unknown> | null;
     type?: SourceType | string;
     deliveryMode?: DeliveryMode;
-    apiConfig?: ApiConfig | null;
+    isPrivate?: boolean;
+    hasHiddenConfig?: boolean;
     lastFetchAt?: string | null;
     nextFetchAt?: string | null;
     consecutiveMisses?: number;
     lastError?: string | null;
-    lastSnapshotHash?: string | null;
+    lastErrorAt?: string | null;
   };
 }
 
@@ -215,6 +216,13 @@ export interface NotificationsResponse {
   data: AppNotification[];
   unreadCount: number;
   total: number;
+}
+
+export interface OpmlImportResult {
+  imported: number;
+  alreadySubscribed: number;
+  remaining: number;
+  rejected: Array<{ url: string; reason: string }>;
 }
 
 // Subscribing waits for the discovery, so it must end even if the API hangs.
@@ -395,6 +403,21 @@ export class FeedsService {
       this.unreadNotificationsCount.set(0);
       return res;
     });
+  }
+
+  exportOpml(): Promise<{ file: Blob; omitted: number }> {
+    return firstValueFrom(
+      this.http.get(`${this.apiUrl}/opml`, { responseType: 'blob', observe: 'response' }),
+    ).then((res) => ({
+      file: res.body!,
+      omitted: Number(res.headers.get('X-Feeds-Omitted') ?? 0),
+    }));
+  }
+
+  importOpml(file: File): Promise<OpmlImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return firstValueFrom(this.http.post<OpmlImportResult>(`${this.apiUrl}/opml`, form));
   }
 
   private buildArticlesParams(query: ArticlesQuery): URLSearchParams {

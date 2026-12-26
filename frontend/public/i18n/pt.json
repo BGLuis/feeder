@@ -35,7 +35,6 @@
     "SEARCH": "Pesquisar...",
     "REFRESH": "Atualizar",
     "SYNC_NOW": "Sincronizar agora",
-    "HEALTHY": "Saudável",
     "ERROR": "Erro",
     "RETRY": "Tentar novamente",
     "ERROR_LOADING_FEEDS": "Erro ao carregar fontes",
@@ -99,7 +98,23 @@
     "OPEN_NEW_TAB": "Abrir artigos em uma nova aba",
     "OPEN_NEW_TAB_DESC": "Abrir links externos de artigos em uma nova aba do navegador.",
     "ADMIN_DESC": "Inspecionar filas em segundo plano, métricas do sistema e logs operacionais.",
-    "OPEN_ADMIN": "Abrir Admin"
+    "OPEN_ADMIN": "Abrir Admin",
+    "OPML_TITLE": "Importar e exportar",
+    "OPML_EXPORT": "Exportar inscrições",
+    "OPML_EXPORT_DESC": "Baixe seus feeds RSS e as tags deles em um arquivo OPML. Ele inclui os endereços dos seus feeds privados, então guarde-o com cuidado.",
+    "OPML_EXPORT_BTN": "Exportar",
+    "OPML_EXPORT_ERROR": "Não foi possível exportar suas inscrições.",
+    "OPML_OMITTED": "Fontes deixadas de fora porque o OPML só aceita feeds RSS: {{count}}.",
+    "OPML_IMPORT": "Importar inscrições",
+    "OPML_IMPORT_DESC": "Escolha um arquivo OPML de outro leitor (até 512 kB, 500 feeds novos por vez). As pastas viram tags, e os artigos chegam aos poucos. Se um endereço contém um token secreto, adicione esse feed manualmente como privado.",
+    "OPML_IMPORT_BTN": "Importar",
+    "OPML_IMPORTING": "Importando...",
+    "OPML_IMPORT_DONE": "Importados: {{imported}}. Já inscritos: {{alreadySubscribed}}. Rejeitados: {{rejected}}.",
+    "OPML_REMAINING": "Feeds restantes: {{count}}. Importe o mesmo arquivo de novo para continuar.",
+    "OPML_REJECTED": "Feeds rejeitados",
+    "OPML_TOO_LARGE": "O arquivo é grande demais. O máximo é 512 kB.",
+    "OPML_INVALID": "Não foi possível importar este arquivo.",
+    "OPML_IMPORT_ERROR": "A importação não terminou e talvez ainda esteja em andamento. Espere alguns minutos e tente de novo: os feeds já importados não são duplicados."
   },
   "SETUP": {
     "WELCOME": "Bem-vindo ao Feeder",
@@ -173,7 +188,10 @@
     "SYNCED_AGO": "Sincronizado {{time}}",
     "FETCH_FAILED": "Falha na coleta",
     "NEXT_FETCH": "Próxima busca",
-    "CONSECUTIVE_MISSES": "{{count}} falhas consecutivas"
+    "WAITING": "Na fila",
+    "NEXT_RETRY": "Próxima tentativa",
+    "FAILED_AT": "Falhou {{time}}",
+    "HIDDEN_CONFIG_HINT": "Esta fonte é compartilhada, por isso suas configurações de extração ficam ocultas. Para mudar a URL ou o modo de entrega, adicione a fonte de novo como privada, com suas próprias configurações."
   },
   "DASHBOARD": {
     "TITLE": "Visão Geral",

@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService, PasskeyCredential } from '../core/auth.service';
 import { WebhooksConfigComponent } from './webhooks-config.component';
+import { OpmlConfigComponent } from './opml-config.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ThemeMode, ThemeService } from '../core/theme.service';
 import { IntelligenceService, ModelStatus } from '../core/services/intelligence.service';
@@ -36,6 +37,7 @@ import {
     ReactiveFormsModule,
     RouterLink,
     WebhooksConfigComponent,
+    OpmlConfigComponent,
     TranslatePipe,
     PageHeaderComponent,
     SettingRowComponent,
@@ -335,6 +337,9 @@ import {
 
         <!-- Webhooks Section -->
         <app-webhooks-config></app-webhooks-config>
+
+        <!-- OPML Import / Export Section -->
+        <app-opml-config></app-opml-config>
 
         <!-- Preferences Section -->
         <section

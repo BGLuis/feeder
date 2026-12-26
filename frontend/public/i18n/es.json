@@ -35,7 +35,6 @@
     "SEARCH": "Buscar...",
     "REFRESH": "Actualizar",
     "SYNC_NOW": "Sincronizar ahora",
-    "HEALTHY": "Saludable",
     "ERROR": "Error",
     "RETRY": "Reintentar",
     "ERROR_LOADING_FEEDS": "Error al cargar fuentes",
@@ -99,7 +98,23 @@
     "OPEN_NEW_TAB": "Abrir artículos en una pestaña nueva",
     "OPEN_NEW_TAB_DESC": "Abrir enlaces externos de artículos en una pestaña separada del navegador.",
     "ADMIN_DESC": "Inspeccionar colas en segundo plano, métricas del sistema y registros operativos.",
-    "OPEN_ADMIN": "Abrir Admin"
+    "OPEN_ADMIN": "Abrir Admin",
+    "OPML_TITLE": "Importar y exportar",
+    "OPML_EXPORT": "Exportar suscripciones",
+    "OPML_EXPORT_DESC": "Descarga tus feeds RSS y sus etiquetas en un archivo OPML. Incluye las direcciones de tus feeds privados, así que guárdalo con cuidado.",
+    "OPML_EXPORT_BTN": "Exportar",
+    "OPML_EXPORT_ERROR": "No se pudieron exportar tus suscripciones.",
+    "OPML_OMITTED": "Fuentes excluidas porque OPML solo admite feeds RSS: {{count}}.",
+    "OPML_IMPORT": "Importar suscripciones",
+    "OPML_IMPORT_DESC": "Elige un archivo OPML de otro lector (hasta 512 kB, 500 feeds nuevos por vez). Las carpetas se convierten en etiquetas y los artículos llegan poco a poco. Si una dirección contiene un token secreto, añade ese feed manualmente como privado.",
+    "OPML_IMPORT_BTN": "Importar",
+    "OPML_IMPORTING": "Importando...",
+    "OPML_IMPORT_DONE": "Importados: {{imported}}. Ya suscritos: {{alreadySubscribed}}. Rechazados: {{rejected}}.",
+    "OPML_REMAINING": "Feeds restantes: {{count}}. Importa el mismo archivo otra vez para continuar.",
+    "OPML_REJECTED": "Feeds rechazados",
+    "OPML_TOO_LARGE": "El archivo es demasiado grande. El máximo es 512 kB.",
+    "OPML_INVALID": "No se pudo importar este archivo.",
+    "OPML_IMPORT_ERROR": "La importación no terminó y quizá siga en curso. Espera unos minutos e inténtalo de nuevo: los feeds ya importados no se duplican."
   },
   "SETUP": {
     "WELCOME": "Bienvenido a Feeder",
@@ -173,7 +188,10 @@
     "SYNCED_AGO": "Sincronizado {{time}}",
     "FETCH_FAILED": "Error de captura",
     "NEXT_FETCH": "Próxima búsqueda",
-    "CONSECUTIVE_MISSES": "{{count}} fallos consecutivos"
+    "WAITING": "En espera",
+    "NEXT_RETRY": "Próximo intento",
+    "FAILED_AT": "Falló {{time}}",
+    "HIDDEN_CONFIG_HINT": "Esta fuente es compartida, por eso su configuración de extracción está oculta. Para cambiar la URL o el modo de entrega, agrega la fuente de nuevo como privada, con tu propia configuración."
   },
   "DASHBOARD": {
     "TITLE": "Visión General",

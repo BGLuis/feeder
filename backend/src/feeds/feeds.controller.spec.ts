@@ -4,13 +4,19 @@ import request from 'supertest';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { FeedsController } from './feeds.controller';
 import { FeedsService } from './feeds.service';
+import { OPML_MAX_BYTES, OpmlService } from './opml.service';
 
 describe('FeedsController', () => {
   let app: INestApplication;
   let controller: FeedsController;
   let service: any;
+  let opmlService: any;
 
   beforeEach(async () => {
+    opmlService = {
+      exportFeeds: jest.fn().mockResolvedValue({ opml: '<opml/>', omitted: 2 }),
+      importFeeds: jest.fn().mockResolvedValue({ imported: 1 }),
+    };
     service = {
       subscribe: jest.fn().mockResolvedValue({ id: 'sub-1' }),
       testSource: jest
@@ -52,7 +58,10 @@ describe('FeedsController', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       controllers: [FeedsController],
-      providers: [{ provide: FeedsService, useValue: service }],
+      providers: [
+        { provide: FeedsService, useValue: service },
+        { provide: OpmlService, useValue: opmlService },
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -261,5 +270,39 @@ describe('FeedsController', () => {
     const req = { user: { id: 'u1' } };
     await controller.deleteSubscription(req, 'uuid-1');
     expect(service.deleteSubscription).toHaveBeenCalledWith('u1', 'uuid-1');
+  });
+
+  it('downloads the OPML file and tells how many feeds were left out', async () => {
+    const res = await request(app.getHttpServer())
+      .get('/feeds/opml')
+      .expect(200)
+      .expect('Content-Type', 'text/x-opml; charset=utf-8')
+      .expect('Content-Disposition', /attachment; filename=".+\.opml"/)
+      .expect('X-Feeds-Omitted', '2');
+
+    expect(opmlService.exportFeeds).toHaveBeenCalledWith('u1');
+    expect(res.text ?? res.body.toString()).toBe('<opml/>');
+  });
+
+  it('imports the uploaded OPML file', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/opml')
+      .attach('file', Buffer.from('<opml/>'), 'feeds.opml')
+      .expect(201);
+
+    expect(opmlService.importFeeds).toHaveBeenCalledWith(
+      'u1',
+      Buffer.from('<opml/>'),
+    );
+  });
+
+  it('answers 413 to an OPML file over the cap and 400 to none, importing nothing', async () => {
+    await request(app.getHttpServer())
+      .post('/feeds/opml')
+      .attach('file', Buffer.alloc(OPML_MAX_BYTES + 1), 'big.opml')
+      .expect(413);
+    await request(app.getHttpServer()).post('/feeds/opml').expect(400);
+
+    expect(opmlService.importFeeds).not.toHaveBeenCalled();
   });
 });

@@ -35,7 +35,6 @@
     "SEARCH": "Search...",
     "REFRESH": "Refresh",
     "SYNC_NOW": "Sync now",
-    "HEALTHY": "Healthy",
     "ERROR": "Error",
     "RETRY": "Retry",
     "ERROR_LOADING_FEEDS": "Error loading sources",
@@ -99,7 +98,23 @@
     "OPEN_NEW_TAB": "Open articles in a new tab",
     "OPEN_NEW_TAB_DESC": "Open external article links in a separate browser tab.",
     "ADMIN_DESC": "Inspect background queues, system metrics, and operational logs.",
-    "OPEN_ADMIN": "Open Admin"
+    "OPEN_ADMIN": "Open Admin",
+    "OPML_TITLE": "Import & Export",
+    "OPML_EXPORT": "Export subscriptions",
+    "OPML_EXPORT_DESC": "Download your RSS feeds and their tags as an OPML file. It includes the addresses of your private feeds, so keep it safe.",
+    "OPML_EXPORT_BTN": "Export",
+    "OPML_EXPORT_ERROR": "Could not export your subscriptions.",
+    "OPML_OMITTED": "Sources left out because OPML only supports RSS feeds: {{count}}.",
+    "OPML_IMPORT": "Import subscriptions",
+    "OPML_IMPORT_DESC": "Choose an OPML file from another reader (up to 512 kB, 500 new feeds at a time). Folders become tags, and articles arrive gradually. If an address contains a secret token, add that feed by hand as private instead.",
+    "OPML_IMPORT_BTN": "Import",
+    "OPML_IMPORTING": "Importing...",
+    "OPML_IMPORT_DONE": "Imported: {{imported}}. Already subscribed: {{alreadySubscribed}}. Rejected: {{rejected}}.",
+    "OPML_REMAINING": "Feeds left: {{count}}. Import the same file again to continue.",
+    "OPML_REJECTED": "Rejected feeds",
+    "OPML_TOO_LARGE": "The file is too large. The maximum is 512 kB.",
+    "OPML_INVALID": "This file could not be imported.",
+    "OPML_IMPORT_ERROR": "The import did not finish and may still be running. Wait a few minutes and try again: feeds already imported are not duplicated."
   },
   "SETUP": {
     "WELCOME": "Welcome to Feeder",
@@ -173,7 +188,10 @@
     "SYNCED_AGO": "Synced {{time}}",
     "FETCH_FAILED": "Fetch failed",
     "NEXT_FETCH": "Next fetch",
-    "CONSECUTIVE_MISSES": "{{count}} consecutive misses"
+    "WAITING": "Waiting",
+    "NEXT_RETRY": "Next retry",
+    "FAILED_AT": "Failed {{time}}",
+    "HIDDEN_CONFIG_HINT": "This source is shared, so its extraction settings are hidden. To change its URL or delivery mode, add the source again as private with your own settings."
   },
   "DASHBOARD": {
     "TITLE": "Overview",
