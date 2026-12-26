@@ -5,8 +5,8 @@ import {
   assertUrlAllowed,
   safeFetch,
   SsrfBlockedError,
-  MAX_URL_LENGTH,
 } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 import { ApiConfigDto, SelectorsDto, TestSourceDto } from './dto/feeds.dto';
 import { SourceType } from './entities/source.entity';
 import Parser = require('./feed-parser');
@@ -110,7 +110,7 @@ function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw || raw.length > MAX_URL_LENGTH) return null;
+  if (!raw || isUrlTooLong(raw)) return null;
   try {
     const url = new URL(raw, base);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;

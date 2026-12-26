@@ -1,9 +1,6 @@
 import { findTags } from '../common/html/tags';
-import {
-  assertUrlAllowed,
-  MAX_URL_LENGTH,
-  safeFetch,
-} from '../common/net/ssrf-guard';
+import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 
 export interface FaviconAsset {
   buffer: Buffer;
@@ -139,7 +136,7 @@ function extractIconLinks(html: string, baseOrigin: string): string[] {
       tag,
     );
     const href = hrefMatch?.[1] || hrefMatch?.[2] || hrefMatch?.[3];
-    if (!href || href.length > MAX_URL_LENGTH || href.startsWith('data:')) {
+    if (!href || isUrlTooLong(href) || href.startsWith('data:')) {
       continue;
     }
     try {

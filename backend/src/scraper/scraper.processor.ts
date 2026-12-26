@@ -14,11 +14,8 @@ import {
 } from '../alerts/alerts.service';
 import { decryptSecret } from '../common/crypto/secret-box';
 import { findTags, readSocialImage, stripTags } from '../common/html/tags';
-import {
-  assertUrlAllowed,
-  MAX_URL_LENGTH,
-  safeFetch,
-} from '../common/net/ssrf-guard';
+import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 import { Article } from '../feeds/entities/article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
@@ -87,7 +84,7 @@ function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw || raw.length > MAX_URL_LENGTH) return null;
+  if (!raw || isUrlTooLong(raw)) return null;
   try {
     return new URL(raw, base).toString();
   } catch {
@@ -1110,6 +1107,7 @@ export class ScraperProcessor
       }
       if (linkSelector) {
         const href = await this.extractElementValue(el, linkSelector, 'href');
+        if (href && isUrlTooLong(href)) continue;
         const resolved = resolveMaybeRelative(href, origin);
         if (resolved) itemUrl = resolved;
       }
@@ -1203,6 +1201,7 @@ export class ScraperProcessor
       }
       if (linkSelector) {
         const href = await this.extractElementValue(page, linkSelector, 'href');
+        if (href && isUrlTooLong(href)) return [];
         const resolved = resolveMaybeRelative(href, origin);
         if (resolved) itemUrl = resolved;
       }
