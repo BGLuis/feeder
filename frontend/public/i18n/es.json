@@ -35,7 +35,6 @@
     "SEARCH": "Buscar...",
     "REFRESH": "Actualizar",
     "SYNC_NOW": "Sincronizar ahora",
-    "HEALTHY": "Saludable",
     "ERROR": "Error",
     "RETRY": "Reintentar",
     "ERROR_LOADING_FEEDS": "Error al cargar fuentes",
@@ -99,7 +98,37 @@
     "OPEN_NEW_TAB": "Abrir artículos en una pestaña nueva",
     "OPEN_NEW_TAB_DESC": "Abrir enlaces externos de artículos en una pestaña separada del navegador.",
     "ADMIN_DESC": "Inspeccionar colas en segundo plano, métricas del sistema y registros operativos.",
-    "OPEN_ADMIN": "Abrir Admin"
+    "OPEN_ADMIN": "Abrir Admin",
+    "OPML_TITLE": "Importar y exportar",
+    "OPML_EXPORT": "Exportar suscripciones",
+    "OPML_EXPORT_DESC": "Descarga tus feeds RSS y sus etiquetas en un archivo OPML. Incluye las direcciones de tus feeds privados, así que guárdalo con cuidado.",
+    "OPML_EXPORT_BTN": "Exportar",
+    "OPML_EXPORT_ERROR": "No se pudieron exportar tus suscripciones.",
+    "OPML_OMITTED": "Fuentes excluidas porque OPML solo admite feeds RSS: {{count}}.",
+    "OPML_IMPORT": "Importar suscripciones",
+    "OPML_IMPORT_DESC": "Elige un archivo OPML de otro lector (hasta 512 kB, 500 feeds nuevos por vez). Las carpetas se convierten en etiquetas y los artículos llegan poco a poco. Si una dirección contiene un token secreto, añade ese feed manualmente como privado.",
+    "OPML_IMPORT_BTN": "Importar",
+    "OPML_IMPORTING": "Importando...",
+    "OPML_IMPORT_DONE": "Importados: {{imported}}. Ya suscritos: {{alreadySubscribed}}. Rechazados: {{rejected}}.",
+    "OPML_REMAINING": "Feeds restantes: {{count}}. Importa el mismo archivo otra vez para continuar.",
+    "OPML_REJECTED": "Feeds rechazados",
+    "OPML_TOO_LARGE": "El archivo es demasiado grande. El máximo es 512 kB.",
+    "OPML_INVALID": "No se pudo importar este archivo.",
+    "OPML_IMPORT_ERROR": "La importación no terminó y quizá siga en curso. Espera unos minutos e inténtalo de nuevo: los feeds ya importados no se duplican.",
+    "ACCOUNT_ACCESS_TITLE": "Contraseña y Cuenta",
+    "ACCOUNT_LOAD_ERROR": "No se pudo cargar tu cuenta.",
+    "CURRENT_PASSWORD": "Contraseña actual",
+    "NEW_PASSWORD": "Nueva contraseña",
+    "NEW_PASSWORD_HINT": "De 10 a 128 caracteres.",
+    "CHANGE_PASSWORD": "Cambiar contraseña",
+    "PASSWORD_CHANGED": "Contraseña cambiada correctamente.",
+    "PASSWORD_CHANGE_ERROR": "No se pudo cambiar la contraseña.",
+    "WRONG_PASSWORD": "Contraseña incorrecta. Inténtalo de nuevo.",
+    "DELETE_ACCOUNT": "Eliminar cuenta",
+    "DELETE_ACCOUNT_DESC": "Eliminar permanentemente tu cuenta y todo lo guardado en ella.",
+    "DELETE_ACCOUNT_WARNING": "Se borrarán tus suscripciones, artículos guardados, webhooks, alertas y passkeys. Esta acción no se puede deshacer.",
+    "DELETE_ACCOUNT_PASSKEY": "Se te pedirá confirmar con tu passkey.",
+    "DELETE_ACCOUNT_ERROR": "No se pudo eliminar la cuenta."
   },
   "SETUP": {
     "WELCOME": "Bienvenido a Feeder",
@@ -173,7 +202,10 @@
     "SYNCED_AGO": "Sincronizado {{time}}",
     "FETCH_FAILED": "Error de captura",
     "NEXT_FETCH": "Próxima búsqueda",
-    "CONSECUTIVE_MISSES": "{{count}} fallos consecutivos"
+    "WAITING": "En espera",
+    "NEXT_RETRY": "Próximo intento",
+    "FAILED_AT": "Falló {{time}}",
+    "HIDDEN_CONFIG_HINT": "Esta fuente es compartida, por eso su configuración de extracción está oculta. Para cambiar la URL o el modo de entrega, agrega la fuente de nuevo como privada, con tu propia configuración."
   },
   "DASHBOARD": {
     "TITLE": "Visión General",
@@ -279,9 +311,17 @@
     "CLUSTER_TITLE": "Historia Agrupada",
     "CLUSTER_SUBTITLE": "{{count}} artículos sobre este tema",
     "CLUSTER_ERROR": "No se pudieron cargar las fuentes agrupadas",
+    "SEARCH_RESULTS": "Resultados de la búsqueda",
     "MARK_ALL_READ": "Marcar todo como leído",
     "MARKED_ALL_READ": "Artículos marcados como leídos",
     "MARK_ALL_READ_ERROR": "No se pudo marcar todo como leído"
+  },
+  "DISCOVER": {
+    "SEARCHING": "Buscando feeds…",
+    "FOUND": "Feeds encontrados",
+    "NOT_FOUND": "No se encontró ningún feed",
+    "FAILED": "No se pudieron buscar feeds",
+    "PICK": "Suscribirse a un feed encontrado en esta página"
   },
   "WEBHOOKS": {
     "TITLE": "Configuración de Webhooks",
@@ -307,7 +347,15 @@
     "DELETED": "Webhook eliminado",
     "DELETE_TITLE": "Eliminar Webhook",
     "DELETE_CONFIRM": "¿Estás seguro de que quieres eliminar este webhook? Esta acción no se puede deshacer.",
-    "DELETE_ERROR": "No se pudo eliminar el webhook"
+    "DELETE_ERROR": "No se pudo eliminar el webhook",
+    "TEST": "Enviar prueba",
+    "TEST_QUEUED": "Prueba en cola. El resultado aparecerá aquí.",
+    "TEST_ERROR": "No se pudo enviar la prueba",
+    "DELIVERIES": "Entregas recientes",
+    "DELIVERIES_EMPTY_TITLE": "Aún no hay entregas",
+    "DELIVERIES_EMPTY_DESC": "Envía una prueba o espera el próximo artículo. Las nuevas entregas aparecen aquí automáticamente.",
+    "DELIVERIES_ERROR": "No se pudieron cargar las entregas. Reintentando...",
+    "NO_RESPONSE": "Sin respuesta"
   },
   "ADMIN": {
     "TITLE": "Administración del Sistema",
@@ -337,6 +385,15 @@
     "LOGS_TITLE": "Registros y Colas del Sistema",
     "LOGS_SUBTITLE": "Flujo de eventos operativos recientes",
     "REFRESH_LOGS": "Actualizar Registros",
-    "NO_LOGS": "No hay registros recientes."
+    "NO_LOGS": "No hay registros recientes.",
+    "FAILING_TITLE": "Fuentes con errores",
+    "FAILING_DESC": "Fuentes cuya última búsqueda falló, limitadas a los 50 fallos más recientes. Salen de la lista tras una búsqueda exitosa.",
+    "FAILING_EMPTY": "Ninguna fuente con errores en este momento.",
+    "FAILING_LOAD_ERROR": "Error al cargar las fuentes con errores",
+    "FAILING_PRIVATE": "Fuente privada",
+    "FAILING_PRIVATE_HINT": "El nombre, la dirección y el error solo son visibles para su dueño.",
+    "FAILING_SUBSCRIBERS": "Suscriptores: {{count}}",
+    "FAILING_LAST_ERROR": "Último error: {{time}}",
+    "FAILING_MISSES": "Búsquedas seguidas sin artículos nuevos: {{count}}"
   }
 }

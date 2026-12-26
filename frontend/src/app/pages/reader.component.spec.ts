@@ -149,6 +149,39 @@ describe('ReaderComponent', () => {
     expect(component.error()).toBeNull();
   });
 
+  it('renders each search result once under a single group, in the order received', async () => {
+    const day = 86400000;
+    const result = (id: string, daysAgo: number) => ({
+      id,
+      title: id,
+      url: `https://example.com/${id}`,
+      publishedAt: new Date(Date.now() - daysAgo * day).toISOString(),
+    });
+    feedsServiceSpy.getArticles = vi.fn().mockResolvedValue({
+      data: [result('best', 20), result('second', 0), result('third', 20), result('fourth', 0)],
+      total: 4,
+      page: 1,
+      totalPages: 1,
+    });
+    component.searchQuery.set('term');
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const compiled = fixture.nativeElement as HTMLElement;
+    expect([...compiled.querySelectorAll('section > h2')].map((h) => h.textContent?.trim())).toEqual([
+      'Search results',
+    ]);
+    expect(component.visibleGroups().flatMap((g) => g.items.map((a) => a.id))).toEqual([
+      'best',
+      'second',
+      'third',
+      'fourth',
+    ]);
+    expect(compiled.querySelectorAll('app-article-card')).toHaveLength(4);
+  });
+
   it('should drop out-of-order response and keep second query articles', async () => {
     let resolveFirst!: (val: any) => void;
     let resolveSecond!: (val: any) => void;

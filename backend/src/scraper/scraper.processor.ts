@@ -15,9 +15,15 @@ import {
 import { decryptSecret } from '../common/crypto/secret-box';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
 import { Article } from '../feeds/entities/article.entity';
-import { Source, SourceType } from '../feeds/entities/source.entity';
+import { DeletedArticle } from '../feeds/entities/deleted-article.entity';
+import {
+  Source,
+  SOURCE_VALIDATOR_MAX,
+  SourceType,
+} from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
 import { Webhook } from '../webhooks/entities/webhook.entity';
+import { renderWebhookPayload } from '../webhooks/webhook-payload';
 import {
   ApiConfig,
   customFeedMatchesSubscription,
@@ -76,6 +82,11 @@ function isHttpUrl(value: string | null | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/** A cut validator would never match again, so one that is too long is dropped. */
+function storableValidator(value: string | null): string | null {
+  return value && value.length <= SOURCE_VALIDATOR_MAX ? value : null;
 }
 
 function resolveMaybeRelative(
@@ -359,6 +370,8 @@ export class ScraperProcessor
       return;
     }
 
+    const { etag, lastModified } = source;
+
     // Hard ceiling for the whole job so a hung page / script cannot pin a
     // worker slot. On timeout we abort: `run()` observes the signal and its
     // in-flight Playwright/HTTP work is torn down.
@@ -390,6 +403,19 @@ export class ScraperProcessor
       await this.runPostSaveHooks(newArticles, source);
       postHooksDispatched = true;
       await this.calculateNextFetch(source, newArticles.length > 0);
+      if (source.etag !== etag || source.lastModified !== lastModified) {
+        // Last step on purpose: validators stored by a run that then fails
+        // would turn every later fetch into a 304 and lose its articles. The
+        // criteria skip a source whose feed was edited while this job ran.
+        await this.sourceRepository.update(
+          {
+            id: source.id,
+            url: source.url,
+            deliveryMode: source.deliveryMode,
+          },
+          { etag: source.etag, lastModified: source.lastModified },
+        );
+      }
       if (source.lastError) {
         source.lastError = null;
         source.lastErrorAt = null;
@@ -501,17 +527,48 @@ export class ScraperProcessor
       {
         headers: {
           accept: 'application/rss+xml, application/xml, text/xml, */*',
+          ...(source.etag && { 'If-None-Match': source.etag }),
+          ...(source.lastModified && {
+            'If-Modified-Since': source.lastModified,
+          }),
         },
+        // By default fetch marks a request with validators `no-cache`, and some
+        // servers (Express) then never answer 304. This mode sends `max-age=0`.
+        ...((source.etag || source.lastModified) && { cache: 'no-cache' }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(NAV_TIMEOUT_MS)]),
       },
       this.allowedHosts,
     );
+    // safeFetch strips the validators on a redirect, so only an answer from the
+    // requested URL can be a 304 to them. Response.url has no fragment.
+    const requested = new URL(url);
+    requested.hash = '';
+    const redirected = res.url !== requested.href;
+    if (
+      res.status === 304 &&
+      !redirected &&
+      (source.etag || source.lastModified)
+    ) {
+      await res.body?.cancel();
+      return [];
+    }
     if (!res.ok) throw new Error(`Feed ${url} responded ${res.status}`);
 
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.byteLength > FEED_BYTES_MAX) {
       throw new Error(`Feed ${url} exceeds ${FEED_BYTES_MAX} bytes`);
     }
+
+    // Only in memory here; process() persists them once the run succeeded.
+    // They describe the URL that answered, which is not the source's after a
+    // redirect or when the source was edited while this job was queued.
+    const fromSourceUrl = url === source.url && !redirected;
+    source.etag = fromSourceUrl
+      ? storableValidator(res.headers.get('etag'))
+      : null;
+    source.lastModified = fromSourceUrl
+      ? storableValidator(res.headers.get('last-modified'))
+      : null;
 
     const deliveryMode = this.resolveDeliveryMode(source);
     if (deliveryMode === 'NOTICE') {
@@ -1336,6 +1393,23 @@ export class ScraperProcessor
       existingArticles.map((a) => a.url.toLowerCase()),
     );
 
+    // Read after the articles: retention moves a row from one table to the other
+    // in one transaction, so in this order a URL is always found in one of them.
+    const deletedArticles =
+      links.length > 0
+        ? await findOptionalRepository<DeletedArticle>(
+            this.dataSource,
+            'DeletedArticle',
+            'deleted_article',
+          )?.find({
+            where: { url: In(links), source: { id: source.id } },
+            select: { url: true },
+          })
+        : [];
+    for (const deleted of deletedArticles ?? []) {
+      existingUrls.add(deleted.url.toLowerCase());
+    }
+
     if (includePreviousDigests) {
       try {
         const recentDigests = await this.articleRepository.find({
@@ -1586,6 +1660,9 @@ export class ScraperProcessor
         `Failed to save article ${article.url} for source ${source.id}`,
         e as Error,
       );
+      // The run goes on without this item, so the next fetch must be a full one.
+      source.etag = null;
+      source.lastModified = null;
       return null;
     }
   }
@@ -1767,31 +1844,12 @@ export class ScraperProcessor
     article: Article,
     source: Source,
   ): any | null {
-    const template =
-      webhook.payloadTemplate ||
-      JSON.stringify({
-        event: 'new_article',
-        feed: '{{feed.name}}',
-        article: {
-          title: '{{item.title}}',
-          url: '{{item.url}}',
-          image: '{{item.imageUrl}}',
-        },
-      });
-
-    // Every substitution is JSON-string-escaped so scraped values can never
-    // break out of their string position or inject structure.
-    const esc = (v: string | null | undefined) =>
-      JSON.stringify(v ?? '').slice(1, -1);
-    const rendered = template
-      .replace(/\{\{item\.title\}\}/g, esc(article.title))
-      .replace(/\{\{item\.url\}\}/g, esc(article.url))
-      .replace(/\{\{item\.content\}\}/g, esc(article.content))
-      .replace(/\{\{item\.imageUrl\}\}/g, esc(article.imageUrl))
-      .replace(/\{\{feed\.name\}\}/g, esc(source.name));
-
     try {
-      return JSON.parse(rendered);
+      return renderWebhookPayload(
+        webhook.payloadTemplate,
+        article,
+        source.name,
+      );
     } catch (e) {
       this.logger.error(
         `Invalid payload template for webhook ${webhook.id}`,

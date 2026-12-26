@@ -13,6 +13,7 @@ import { EmptyStateComponent } from '../ui/molecules/empty-state.component';
 import { ModalComponent } from '../ui/organisms/modal.component';
 import { LucideWebhook, LucidePlus } from '@lucide/angular';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
+import { WebhookDeliveriesModalComponent } from './webhook-deliveries-modal.component';
 
 const DEFAULT_PAYLOAD =
   '{\n  "event": "new_article",\n  "feed": "{{feed.name}}",\n  "article": {\n    "title": "{{item.title}}",\n    "url": "{{item.url}}",\n    "image": "{{item.imageUrl}}"\n  }\n}';
@@ -31,6 +32,7 @@ const DEFAULT_PAYLOAD =
     SelectComponent,
     EmptyStateComponent,
     ModalComponent,
+    WebhookDeliveriesModalComponent,
     LucideWebhook,
     LucidePlus,
     TranslatePipe,
@@ -83,6 +85,9 @@ const DEFAULT_PAYLOAD =
             @for (webhook of webhooksService.webhooks(); track webhook.id) {
               <app-webhook-row
                 [webhook]="webhook"
+                [testing]="testing()"
+                (test)="testWebhook(webhook)"
+                (showDeliveries)="deliveriesOf.set(webhook)"
                 (toggleActive)="toggleWebhook(webhook.id, $event)"
                 (edit)="openEditForm($event)"
                 (delete)="confirmDeleteId.set($event)"
@@ -199,6 +204,11 @@ const DEFAULT_PAYLOAD =
       </div>
     </section>
 
+    <app-webhook-deliveries-modal
+      [webhook]="deliveriesOf()"
+      (close)="closeDeliveries()"
+    ></app-webhook-deliveries-modal>
+
     <!-- Delete Confirmation Modal -->
     <app-modal
       [open]="confirmDeleteId() !== null"
@@ -226,6 +236,8 @@ export class WebhooksConfigComponent implements OnInit {
   showForm = signal(false);
   editingId = signal<string | null>(null);
   confirmDeleteId = signal<string | null>(null);
+  testing = signal(false);
+  deliveriesOf = signal<Webhook | null>(null);
   loading = signal(false);
   errorMessage = signal('');
 
@@ -334,6 +346,28 @@ export class WebhooksConfigComponent implements OnInit {
     } catch (err) {
       console.error(err);
     }
+  }
+
+  async testWebhook(webhook: Webhook) {
+    // The button is only aria-disabled, so that it keeps the keyboard focus.
+    if (this.testing()) return;
+    this.testing.set(true);
+    try {
+      await this.webhooksService.testWebhook(webhook.id);
+      this.toast?.info(this.t('WEBHOOKS.TEST_QUEUED', 'Test queued. The result will show up here.'));
+      this.deliveriesOf.set(webhook);
+    } catch (err: any) {
+      this.toast?.error(this.t('WEBHOOKS.TEST_ERROR', 'Could not send the test'), {
+        description: err.error?.message,
+      });
+    } finally {
+      this.testing.set(false);
+    }
+  }
+
+  closeDeliveries() {
+    this.deliveriesOf.set(null);
+    this.webhooksService.loadWebhooks();
   }
 
   async confirmDelete() {

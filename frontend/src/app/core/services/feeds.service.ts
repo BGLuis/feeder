@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { API_BASE_URL } from '../api.token';
 
 export type SourceType = 'RSS' | 'SCRAPE' | 'API';
@@ -53,12 +53,13 @@ export interface FeedSubscription {
     selectors?: Record<string, unknown> | null;
     type?: SourceType | string;
     deliveryMode?: DeliveryMode;
-    apiConfig?: ApiConfig | null;
+    isPrivate?: boolean;
+    hasHiddenConfig?: boolean;
     lastFetchAt?: string | null;
     nextFetchAt?: string | null;
     consecutiveMisses?: number;
     lastError?: string | null;
-    lastSnapshotHash?: string | null;
+    lastErrorAt?: string | null;
   };
 }
 
@@ -163,6 +164,12 @@ export interface TestSourceResponse {
   error?: string;
 }
 
+export interface DiscoveredFeed {
+  url: string;
+  title?: string;
+  type?: string;
+}
+
 export interface CustomFeed {
   id: string;
   name: string;
@@ -210,6 +217,16 @@ export interface NotificationsResponse {
   unreadCount: number;
   total: number;
 }
+
+export interface OpmlImportResult {
+  imported: number;
+  alreadySubscribed: number;
+  remaining: number;
+  rejected: Array<{ url: string; reason: string }>;
+}
+
+// Subscribing waits for the discovery, so it must end even if the API hangs.
+const DISCOVER_TIMEOUT_MS = 15_000;
 
 @Injectable({ providedIn: 'root' })
 export class FeedsService {
@@ -339,6 +356,14 @@ export class FeedsService {
     );
   }
 
+  discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    return firstValueFrom(
+      this.http
+        .post<DiscoveredFeed[]>(`${this.apiUrl}/discover`, { url })
+        .pipe(timeout(DISCOVER_TIMEOUT_MS)),
+    );
+  }
+
   getCustomFeeds(): Promise<CustomFeed[]> {
     return firstValueFrom(this.http.get<CustomFeed[]>(`${this.apiUrl}/custom`)).then((feeds) => {
       this.customFeeds.set(feeds || []);
@@ -408,6 +433,21 @@ export class FeedsService {
       this.unreadNotificationsCount.set(0);
       return res;
     });
+  }
+
+  exportOpml(): Promise<{ file: Blob; omitted: number }> {
+    return firstValueFrom(
+      this.http.get(`${this.apiUrl}/opml`, { responseType: 'blob', observe: 'response' }),
+    ).then((res) => ({
+      file: res.body!,
+      omitted: Number(res.headers.get('X-Feeds-Omitted') ?? 0),
+    }));
+  }
+
+  importOpml(file: File): Promise<OpmlImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return firstValueFrom(this.http.post<OpmlImportResult>(`${this.apiUrl}/opml`, form));
   }
 
   /** One request for a burst of changes: the API allows 120 requests a minute. */

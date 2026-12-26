@@ -2,6 +2,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   Column,
+  CreateDateColumn,
   Index,
   ManyToOne,
   OneToMany,
@@ -34,6 +35,7 @@ export interface ArticleEntityMention {
 // migration after cleaning those up. App-level dedupe + an ER_DUP_ENTRY catch
 // in ScraperProcessor.saveArticle still guard against races.
 @Index(['source', 'url'])
+@Index(['title', 'content'], { fulltext: true })
 export class Article {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -82,6 +84,10 @@ export class Article {
   @Index()
   @Column({ type: 'datetime', nullable: true })
   publishedAt: Date;
+
+  // Articles stored before this column existed have the time it was added.
+  @CreateDateColumn({ nullable: true })
+  createdAt: Date | null;
 
   @OneToMany(() => UserArticleState, (state) => state.article)
   userStates: Relation<UserArticleState>[];

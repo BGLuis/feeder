@@ -2,7 +2,9 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { AuthService, PasskeyCredential } from '../core/auth.service';
+import { AccountSettingsComponent } from './account-settings.component';
 import { WebhooksConfigComponent } from './webhooks-config.component';
+import { OpmlConfigComponent } from './opml-config.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
 import { ThemeMode, ThemeService } from '../core/theme.service';
 import { IntelligenceService, ModelStatus } from '../core/services/intelligence.service';
@@ -35,7 +37,9 @@ import {
   imports: [
     ReactiveFormsModule,
     RouterLink,
+    AccountSettingsComponent,
     WebhooksConfigComponent,
+    OpmlConfigComponent,
     TranslatePipe,
     PageHeaderComponent,
     SettingRowComponent,
@@ -253,6 +257,9 @@ import {
           </div>
         </section>
 
+        <!-- Password & Account Deletion Section -->
+        <app-account-settings></app-account-settings>
+
         <!-- Personalization & On-device ML Section -->
         <section
           class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8"
@@ -335,6 +342,9 @@ import {
 
         <!-- Webhooks Section -->
         <app-webhooks-config></app-webhooks-config>
+
+        <!-- OPML Import / Export Section -->
+        <app-opml-config></app-opml-config>
 
         <!-- Preferences Section -->
         <section

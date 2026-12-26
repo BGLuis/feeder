@@ -71,7 +71,11 @@ class TestHostComponent {
     id: 1,
     customName: 'Custom Blog Name',
     tags: ['tech', 'news'],
-    source: { url: 'https://tech.example.com/rss', consecutiveMisses: 0 },
+    source: {
+      url: 'https://tech.example.com/rss',
+      consecutiveMisses: 0,
+      lastFetchAt: new Date().toISOString(),
+    },
   };
   mockWebhook = {
     id: 10,
@@ -238,13 +242,13 @@ describe('molecules', () => {
     expect(statEl.textContent).toContain('+12%');
   });
 
-  it('subscription-row displays feed title, healthy status, and emits events', () => {
+  it('subscription-row displays feed title, synced status, and emits events', () => {
     const fixture = TestBed.createComponent(TestHostComponent);
     fixture.detectChanges();
 
     const row = fixture.nativeElement.querySelector('app-subscription-row') as HTMLElement;
     expect(row.textContent).toContain('Custom Blog Name');
-    expect(row.textContent).toContain('Healthy');
+    expect(row.textContent).toContain('Synced');
 
     const refreshBtn = row.querySelector('button[title="Force sync"]') as HTMLButtonElement;
     expect(refreshBtn).toBeTruthy();

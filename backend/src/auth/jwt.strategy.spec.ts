@@ -1,10 +1,13 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Repository } from 'typeorm';
+import { User } from './entities/user.entity';
 import { JwtStrategy } from './jwt.strategy';
 
 describe('JwtStrategy', () => {
   let strategy: JwtStrategy;
   let mockConfigService: { getOrThrow: jest.Mock };
+  let userRepository: { findOne: jest.Mock };
 
   beforeEach(() => {
     mockConfigService = {
@@ -12,7 +15,11 @@ describe('JwtStrategy', () => {
         .fn()
         .mockReturnValue('test-jwt-secret-min-32-characters-long'),
     };
-    strategy = new JwtStrategy(mockConfigService as unknown as ConfigService);
+    userRepository = { findOne: jest.fn() };
+    strategy = new JwtStrategy(
+      mockConfigService as unknown as ConfigService,
+      userRepository as unknown as Repository<User>,
+    );
   });
 
   it('should be defined and initialized with secret from ConfigService', () => {
@@ -20,21 +27,38 @@ describe('JwtStrategy', () => {
     expect(mockConfigService.getOrThrow).toHaveBeenCalledWith('JWT_SECRET');
   });
 
-  it('should validate and return mapped user payload when sub is provided', async () => {
-    const payload = {
-      sub: 'user-uuid-1234',
-      email: 'user@example.com',
-      role: 'admin',
-      name: 'Test User',
-    };
+  it('takes the role from the database, so a demoted admin loses access before the token expires', async () => {
+    userRepository.findOne.mockResolvedValueOnce({
+      id: 'user-uuid-1234',
+      email: 'current@example.com',
+      role: 'user',
+      name: 'Current Name',
+    });
 
-    const result = await strategy.validate(payload);
+    const result = await strategy.validate({
+      sub: 'user-uuid-1234',
+      email: 'old@example.com',
+      role: 'admin',
+      name: 'Old Name',
+    });
+
+    expect(userRepository.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'user-uuid-1234' } }),
+    );
     expect(result).toEqual({
       id: 'user-uuid-1234',
-      email: 'user@example.com',
-      role: 'admin',
-      name: 'Test User',
+      email: 'current@example.com',
+      role: 'user',
+      name: 'Current Name',
     });
+  });
+
+  it('rejects the token of an account that no longer exists', async () => {
+    userRepository.findOne.mockResolvedValueOnce(null);
+
+    await expect(strategy.validate({ sub: 'deleted-user' })).rejects.toThrow(
+      UnauthorizedException,
+    );
   });
 
   it('should throw UnauthorizedException when sub is missing', async () => {
@@ -45,5 +69,6 @@ describe('JwtStrategy', () => {
     await expect(strategy.validate(invalidPayload)).rejects.toThrow(
       UnauthorizedException,
     );
+    expect(userRepository.findOne).not.toHaveBeenCalled();
   });
 });
