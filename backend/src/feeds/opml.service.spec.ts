@@ -427,6 +427,20 @@ describe('OpmlService', () => {
     expect(Date.now() - started).toBeLessThan(500);
   });
 
+  it('rejects at once the feeds of a folder with a very long name', async () => {
+    const feeds = Array.from({ length: 5_000 }, (_, i) =>
+      outline(`https://a.example/${i}`),
+    ).join('');
+    const started = Date.now();
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(`<outline text="${'😀'.repeat(30_000)}">${feeds}</outline>`),
+    );
+    expect(result.rejected).toHaveLength(5_000);
+    expect(result.rejected[0].reason).toContain('60 characters');
+    expect(Date.now() - started).toBeLessThan(1_500);
+  });
+
   it('survives a file made of nested folders only', async () => {
     const depth = 15_000;
     const folders = Array.from(

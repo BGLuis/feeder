@@ -20,6 +20,8 @@ interface OpmlDocument {
 
 /** What SubscribeDto accepts for one subscription. */
 const MAX_TAGS = 50;
+/** Still over the limit of SubscribeDto, which counts some emoji as one. */
+const TAG_CUT = 200;
 
 /**
  * OPML has no notion of a private feed. Without this marker, importing an
@@ -111,11 +113,14 @@ export async function parseOpml(file: Buffer): Promise<OpmlFeed[]> {
   return [...feeds.values()];
 }
 
-/** Tags are stored comma-separated, so a comma can never be part of one. */
+/**
+ * Tags are stored comma-separated, so a comma can never be part of one. A tag is
+ * validated again for each feed of its folder, so a very long one is cut.
+ */
 function splitTags(value: string | undefined): string[] {
   return (value ?? '')
     .split(',')
-    .map((tag) => tag.trim())
+    .map((tag) => tag.trim().slice(0, TAG_CUT))
     .filter(Boolean);
 }
 
