@@ -120,6 +120,17 @@ describe('extractFeedLinks', () => {
     ]);
   });
 
+  it.each(['<!-->', '<!--->', '<!-- x --!>'])(
+    'finds the feeds after %s, which HTML reads as a closed comment',
+    (comment) => {
+      const html = `${comment}
+        <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+        <!-- x -->`;
+
+      expect(extractFeedLinks(html, PAGE)).toHaveLength(1);
+    },
+  );
+
   it('drops the hrefs that SubscribeDto would reject, and duplicates', () => {
     const hrefs = [
       'javascript:alert(1)',
@@ -246,7 +257,7 @@ describe('discoverFeeds', () => {
     ['Atom', ATOM],
     [
       'RSS 0.91 with a DOCTYPE',
-      `<?xml version="1.0"?><!-- <html> -->
+      `<?xml version="1.0"?><!-- <b>x</b> <i>y</i> -->
       <!DOCTYPE rss [<!ENTITY copy "&#169;">]>
       <rss version="0.91"><channel><title>Old</title></channel></rss>`,
     ],
@@ -292,6 +303,22 @@ describe('discoverFeeds', () => {
     expect(fetchSpy.mock.calls[0][1].headers).toEqual({
       accept: 'application/rss+xml, application/xml, text/xml, */*',
     });
+  });
+
+  it.each([
+    ['another XML format', '<opml version="2.0"><body/></opml>'],
+    ['RSS without a version', '<rss><channel><title>x</title></channel></rss>'],
+    [
+      'a prefixed Atom root',
+      '<atom:feed xmlns:atom="http://www.w3.org/2005/Atom"><atom:title>x</atom:title></atom:feed>',
+    ],
+  ])('does not take %s for a feed', async (_, xml) => {
+    // The scraper's parser must agree that this is not a feed.
+    await expect(new Parser().parseString(xml)).rejects.toThrow(
+      'Feed not recognized',
+    );
+    respond(xml);
+    await expect(discoverFeeds(PAGE, '')).resolves.toEqual([]);
   });
 
   it('does not take a page for a feed because it quotes one', async () => {

@@ -25,7 +25,7 @@ const FEED_TYPES = ['application/rss+xml', 'application/atom+xml'];
  * from a later `<`, which keeps the scan linear on hostile HTML.
  */
 const HTML_TOKEN =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[\s\S]*?(?:<\/\1|$)|<(link|base)(?=[\s/>])/gi;
+  /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(script|style)(?=[\s/>])[\s\S]*?(?:<\/\1|$)|<(link|base)(?=[\s/>])/gi;
 /** Finds the root element of an XML document in group 1. */
 const XML_ROOT =
   /<\?[\s\S]*?(?:\?>|$)|<!--[\s\S]*?(?:-->|$)|<![^>]*(?:>|$)|<([^\s/>]+)/g;
