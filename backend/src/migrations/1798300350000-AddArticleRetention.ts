@@ -1,16 +1,14 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddArticleRetention1798300600000 implements MigrationInterface {
-  name = 'AddArticleRetention1798300600000';
+export class AddArticleRetention1798300350000 implements MigrationInterface {
+  name = 'AddArticleRetention1798300350000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
-    // Two statements: adding the column with its default would stamp every
-    // existing article with the time of the migration.
+    // The default stamps every existing article with the time of the migration,
+    // on purpose: their real arrival is unknown and publishedAt may be wrong, so
+    // retention starts counting now.
     await queryRunner.query(
-      `ALTER TABLE \`article\` ADD \`createdAt\` datetime(6) NULL`,
-    );
-    await queryRunner.query(
-      `ALTER TABLE \`article\` MODIFY \`createdAt\` datetime(6) NULL DEFAULT CURRENT_TIMESTAMP(6)`,
+      `ALTER TABLE \`article\` ADD \`createdAt\` datetime(6) NULL DEFAULT CURRENT_TIMESTAMP(6)`,
     );
     await queryRunner.query(
       `CREATE TABLE \`deleted_article\` (\`id\` varchar(36) NOT NULL, \`url\` varchar(700) NOT NULL, \`sourceId\` varchar(36) NULL, INDEX \`IDX_c620c3caa077c93a9c5ce7dddf\` (\`sourceId\`, \`url\`), PRIMARY KEY (\`id\`)) ENGINE=InnoDB`,

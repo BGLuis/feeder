@@ -51,10 +51,10 @@ export class ArticleRetentionService {
   /**
    * Ranks per kind, not only per source: DIGEST sources dedupe against their
    * latest digests, which newer articles of another kind must not push out.
-   * Articles without a publishedAt have an unknown age and never match.
+   * Articles without a publishedAt or createdAt have an unknown age and never
+   * match.
    * publishedAt comes from the site and may be wrong or old on arrival, so
-   * createdAt must be past the window too; it is null on articles older than
-   * the column.
+   * createdAt must be past the window too.
    */
   private async findExpiredIds(
     sourceId: string,
@@ -66,8 +66,7 @@ export class ArticleRetentionService {
           ROW_NUMBER() OVER (PARTITION BY kind ORDER BY publishedAt DESC, id DESC) AS newestRank
         FROM article WHERE sourceId = ?
       ) ranked
-      WHERE newestRank > ? AND publishedAt < ?
-        AND (createdAt IS NULL OR createdAt < ?)`,
+      WHERE newestRank > ? AND publishedAt < ? AND createdAt < ?`,
       [sourceId, KEEP_NEWEST_PER_SOURCE, cutoff, cutoff],
     );
     return rows.map((row) => row.id);

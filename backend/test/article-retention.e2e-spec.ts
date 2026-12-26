@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readdirSync } from 'node:fs';
 import { createServer, Server } from 'node:http';
 import { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, IsNull } from 'typeorm';
 import { IsolationLevel } from 'typeorm/driver/types/IsolationLevel';
 import {
   ArticleRetentionService,
@@ -129,7 +130,10 @@ describe('Article retention against MySQL (e2e)', () => {
     sourceId: string,
     count: number,
     publishedAt: Date | null,
-    { kind = 'ARTICLE', createdAt = publishedAt } = {},
+    {
+      kind = 'ARTICLE',
+      createdAt = publishedAt,
+    }: { kind?: string; createdAt?: Date | null } = {},
   ) => {
     const rows = Array.from({ length: count }, () => {
       const id = randomUUID();
@@ -172,7 +176,9 @@ describe('Article retention against MySQL (e2e)', () => {
       daysAgo(1),
     );
     const insideWindow = await addArticles(source, 1, daysAgo(89));
-    const undated = await addArticles(source, 1, null);
+    const undated = await addArticles(source, 1, null, {
+      createdAt: daysAgo(900),
+    });
     const [saved, rated, onlyRead, untouched] = await addArticles(
       source,
       4,
@@ -236,6 +242,18 @@ describe('Article retention against MySQL (e2e)', () => {
     await expect(retention().deleteOldArticles()).resolves.toBe(0);
 
     await expect(surviving(arrived)).resolves.toEqual(arrived);
+  });
+
+  it('keeps an article whose arrival date is unknown', async () => {
+    const source = await addSource();
+    await addArticles(source, KEEP_NEWEST_PER_SOURCE, daysAgo(1));
+    const unknown = await addArticles(source, 1, daysAgo(900), {
+      createdAt: null,
+    });
+
+    await expect(retention().deleteOldArticles()).resolves.toBe(0);
+
+    await expect(surviving(unknown)).resolves.toEqual(unknown);
   });
 
   it('deletes again an article that was inserted back with the same id', async () => {
@@ -465,10 +483,10 @@ describe('Article retention against MySQL (e2e)', () => {
         expect(announced.length).toBeGreaterThan(0);
         announced.length = 0;
 
-        await ds.query(
-          'UPDATE `article` SET publishedAt = ?, createdAt = NULL',
-          [daysAgo(900)],
-        );
+        await ds.query('UPDATE `article` SET publishedAt = ?, createdAt = ?', [
+          daysAgo(900),
+          daysAgo(900),
+        ]);
         await addArticles(sourceId, KEEP_NEWEST_PER_SOURCE, daysAgo(1));
         await expect(retention().deleteOldArticles()).resolves.toBe(
           expectedDeleted,
@@ -480,4 +498,64 @@ describe('Article retention against MySQL (e2e)', () => {
       },
     );
   });
+
+  it.each(['migrations', 'synchronize'])(
+    'upgrading through %s deletes no article that was already stored',
+    async (path) => {
+      const migrationsDir = join(__dirname, '../src/migrations');
+      const before = readdirSync(migrationsDir).filter(
+        (file) => file < '1798300350000',
+      );
+      const database = `${dbName}_${path}`;
+      await admin.query(`CREATE DATABASE \`${database}\``);
+      let upgraded: DataSource | undefined;
+      try {
+        const old = await new DataSource({
+          ...connection,
+          database,
+          migrations: before.map((file) => join(migrationsDir, file)),
+        }).initialize();
+        await old.runMigrations();
+        await old.query(
+          "INSERT INTO `source` (id, url, name) VALUES ('src', 'https://s.example', 's')",
+        );
+        await old.query(
+          'INSERT INTO `article` (id, sourceId, title, url, publishedAt) VALUES ?',
+          [
+            Array.from({ length: KEEP_NEWEST_PER_SOURCE + 20 }, (_, i) => [
+              `article-${i}`,
+              'src',
+              'Stored days ago, dated 2001 by the site',
+              `https://s.example/${i}`,
+              new Date('2001-01-03'),
+            ]),
+          ],
+        );
+        await old.destroy();
+
+        upgraded = await new DataSource({
+          ...connection,
+          database,
+          entities: [join(__dirname, '../src/**/*.entity.ts')],
+          migrations: [join(migrationsDir, '*.ts')],
+          migrationsRun: path === 'migrations',
+          synchronize: path === 'synchronize',
+        }).initialize();
+
+        await expect(retention(90, upgraded).deleteOldArticles()).resolves.toBe(
+          0,
+        );
+        await expect(upgraded.getRepository(Article).count()).resolves.toBe(
+          KEEP_NEWEST_PER_SOURCE + 20,
+        );
+        // Without an arrival date they would never be deleted at all.
+        await expect(
+          upgraded.getRepository(Article).countBy({ createdAt: IsNull() }),
+        ).resolves.toBe(0);
+      } finally {
+        await upgraded?.destroy();
+        await admin.query(`DROP DATABASE \`${database}\``);
+      }
+    },
+  );
 });

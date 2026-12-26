@@ -84,7 +84,7 @@ export class Article {
   @Column({ type: 'datetime', nullable: true })
   publishedAt: Date;
 
-  // Null on articles stored before this column existed.
+  // Articles stored before this column existed have the time it was added.
   @CreateDateColumn({ nullable: true })
   createdAt: Date | null;
 
