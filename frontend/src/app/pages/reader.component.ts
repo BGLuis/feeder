@@ -97,7 +97,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
           @if (canMarkAllRead()) {
             <app-button
               (click)="markAllRead()"
-              [disabled]="loading() || unreadCount() === 0"
+              [disabled]="loading() || nothingToMark()"
               variant="secondary"
               size="md"
             >
@@ -609,6 +609,13 @@ export class ReaderComponent implements OnInit, OnDestroy {
       !this.trendingOnly(),
   );
 
+  /** Without a loaded list there is no date up to which the user could have seen the articles. */
+  nothingToMark = computed(
+    () =>
+      this.unreadCount() === 0 ||
+      (this.articles().length === 0 && (!this.lastSyncedAt() || this.error() !== null)),
+  );
+
   headerSubtitle = computed(() => {
     const base =
       this.unreadCount() > 0
@@ -894,7 +901,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
   }
 
   async markAllRead() {
-    if (this.loading() || this.unreadCount() === 0) return;
+    if (this.loading() || this.nothingToMark()) return;
     // Taken before waiting: the filters stay clickable, and this cannot be undone.
     const tag = this.selectedTag() || undefined;
     const requestId = this.requestCounter;
@@ -912,7 +919,11 @@ export class ReaderComponent implements OnInit, OnDestroy {
       });
       await this.loadArticles(true);
     } catch {
-      if (requestId === this.requestCounter) this.loading.set(false);
+      if (requestId === this.requestCounter) {
+        this.loading.set(false);
+        // Reaching the end of the list while loading was on went unanswered.
+        this.setupObserver();
+      }
       this.toast.error(this.t('TIMELINE.MARK_ALL_READ_ERROR', 'Could not mark everything as read'), {
         description: tag,
       });

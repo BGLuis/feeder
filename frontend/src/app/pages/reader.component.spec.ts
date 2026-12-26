@@ -646,6 +646,67 @@ describe('ReaderComponent', () => {
       });
     });
 
+    it('watches the end of the list again after a failure, because reaching it meanwhile was ignored', async () => {
+      feedsServiceSpy.markAllRead.mockRejectedValue(new Error('500'));
+      await settle();
+      let loadingWhenWatched: boolean | undefined;
+      observeSpy.mockClear();
+      observeSpy.mockImplementation(() => (loadingWhenWatched = component.loading()));
+
+      await component.markAllRead();
+
+      expect(observeSpy).toHaveBeenCalledTimes(1);
+      expect(loadingWhenWatched).toBe(false);
+    });
+
+    it('is disabled while no list was loaded, since there is nothing the user could have seen', async () => {
+      feedsServiceSpy.stats.set({
+        unreadCount: 90,
+        perTagCounts: [{ tag: 'tech', count: 9, unreadCount: 9 }],
+      });
+      const list = await feedsServiceSpy.getArticles();
+      feedsServiceSpy.getArticles = vi.fn().mockRejectedValue(new Error('offline'));
+      const disabled = () => button()!.querySelector('button')!.disabled;
+
+      await settle();
+      expect(disabled()).toBe(true);
+      await component.markAllRead();
+
+      feedsServiceSpy.getArticles.mockResolvedValueOnce(list);
+      await component.loadArticles();
+      fixture.detectChanges();
+      expect(disabled()).toBe(false);
+
+      feedsServiceSpy.getArticles.mockResolvedValueOnce(list);
+      await component.loadArticles(true);
+      fixture.detectChanges();
+      expect(disabled()).toBe(false);
+
+      component.selectTag('tech');
+      await settle();
+      expect(disabled()).toBe(true);
+      await component.markAllRead();
+
+      expect(feedsServiceSpy.markAllRead).not.toHaveBeenCalled();
+      expect(toastSpy.success).not.toHaveBeenCalled();
+    });
+
+    it('is disabled when a failed refresh replaced the first list request', async () => {
+      feedsServiceSpy.stats.set({ unreadCount: 90, perTagCounts: [] });
+      feedsServiceSpy.getArticles = vi
+        .fn()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockRejectedValue(new Error('offline'));
+      toastSpy.promise = vi.fn((request: Promise<number>) => request.catch(() => 0));
+      await settle();
+
+      await component.refresh(true);
+      fixture.detectChanges();
+
+      expect(component.loading()).toBe(false);
+      expect(button()!.querySelector('button')!.disabled).toBe(true);
+    });
+
     it('keeps the list and reports the error when the request fails', async () => {
       feedsServiceSpy.markAllRead.mockRejectedValue(new Error('500'));
       await settle();
