@@ -11,7 +11,7 @@ import { Queue } from 'bullmq';
 import Redis from 'ioredis';
 import { DataSource, Repository } from 'typeorm';
 import { Article } from '../feeds/entities/article.entity';
-import { Source } from '../feeds/entities/source.entity';
+import { Source, SourceType } from '../feeds/entities/source.entity';
 
 export interface QueueCounts {
   waiting: number;
@@ -36,7 +36,21 @@ export interface AdminOverview {
   recentLogs: string[];
 }
 
+export interface FailingSource {
+  id: string;
+  name: string | null;
+  url: string | null;
+  type: SourceType;
+  isPrivate: boolean;
+  lastError: string | null;
+  lastErrorAt: Date | null;
+  consecutiveMisses: number;
+  nextFetchAt: Date | null;
+  subscriberCount: number;
+}
+
 const LOG_BUFFER_MAX = 50;
+const FAILING_SOURCES_MAX = 50;
 
 @Injectable()
 export class AdminService implements OnModuleDestroy {
@@ -119,6 +133,44 @@ export class AdminService implements OnModuleDestroy {
       },
       recentLogs,
     };
+  }
+
+  async getFailingSources(): Promise<FailingSource[]> {
+    const { entities, raw } = await this.sourceRepository
+      .createQueryBuilder('source')
+      .select([
+        'source.id',
+        'source.name',
+        'source.url',
+        'source.type',
+        'source.isPrivate',
+        'source.lastError',
+        'source.lastErrorAt',
+        'source.consecutiveMisses',
+        'source.nextFetchAt',
+      ])
+      .addSelect('COUNT(subscription.id)', 'subscriberCount')
+      .leftJoin('source.subscriptions', 'subscription')
+      .where('source.lastError IS NOT NULL')
+      .groupBy('source.id')
+      .orderBy('source.lastErrorAt', 'DESC')
+      .limit(FAILING_SOURCES_MAX)
+      .getRawAndEntities<{ subscriberCount: string }>();
+
+    return entities.map((source, i) => ({
+      id: source.id,
+      // A private feed belongs to one user and its URL often embeds a token,
+      // which fetch error messages repeat.
+      name: source.isPrivate ? null : source.name,
+      url: source.isPrivate ? null : source.url,
+      type: source.type,
+      isPrivate: source.isPrivate,
+      lastError: source.isPrivate ? null : source.lastError,
+      lastErrorAt: source.lastErrorAt,
+      consecutiveMisses: source.consecutiveMisses,
+      nextFetchAt: source.nextFetchAt,
+      subscriberCount: Number(raw[i].subscriberCount),
+    }));
   }
 
   async fetchAllActiveSources(): Promise<{ queuedCount: number }> {
