@@ -24,6 +24,23 @@ const STOPWORDS = new Set([
   'www',
 ]);
 
+// InnoDB has no Portuguese or Spanish stopwords, but these are in most articles
+// in those languages: they would match nearly every row, slowly. Left out are
+// words that people also search for: "como", "con", "dos", "foi", "são".
+const PT_ES_FUNCTION_WORDS = new Set([
+  'del',
+  'las',
+  'los',
+  'mais',
+  'más',
+  'não',
+  'para',
+  'por',
+  'que',
+  'uma',
+  'una',
+]);
+
 // InnoDB splits words on spaces and punctuation, so in these scripts it indexes
 // a whole sentence (or, in Korean, a noun with its particle) as one word.
 const UNSEGMENTED_SCRIPT =
@@ -41,6 +58,7 @@ export function fullTextWords(search: string): string {
       (word) =>
         word.length >= MIN_WORD_LENGTH &&
         !STOPWORDS.has(word.toLowerCase()) &&
+        !PT_ES_FUNCTION_WORDS.has(word.toLowerCase()) &&
         !UNSEGMENTED_SCRIPT.test(word),
     )
     .join(' ');

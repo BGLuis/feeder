@@ -540,6 +540,16 @@ describe('FeedsService', () => {
       ['an operator that is a syntax error for InnoDB', 'rust *', 'rust'],
       ['a searchable word next to a CJK one', 'openai 東京', 'openai'],
       ['a word with combining vowel signs', 'सरकार', 'सरकार'],
+      [
+        'the meaningful words of a Portuguese phrase',
+        'por que a inflação não cai',
+        'inflação cai',
+      ],
+      [
+        'the meaningful words of a Spanish phrase',
+        'Una guía para las elecciones',
+        'guía elecciones',
+      ],
     ])('uses MATCH for %s', async (_case, search, words) => {
       const [sql, params] = await searchCondition(search);
       expect(sql).toContain('MATCH(article.title, article.content)');
@@ -550,6 +560,7 @@ describe('FeedsService', () => {
     it.each([
       ['a 2-letter word', 'ai'],
       ['only stopwords', 'The Who'],
+      ['only Portuguese function words', 'Para que não'],
       ['only punctuation around a short word', 'c++'],
       ['only an operator', '*'],
       ['Chinese', '人工智能'],
