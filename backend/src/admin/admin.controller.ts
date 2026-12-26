@@ -16,6 +16,11 @@ export class AdminController {
     return this.adminService.getOverview();
   }
 
+  @Get('sources/failing')
+  async getFailingSources() {
+    return this.adminService.getFailingSources();
+  }
+
   @Post('fetch-all')
   async fetchAll() {
     return this.adminService.fetchAllActiveSources();

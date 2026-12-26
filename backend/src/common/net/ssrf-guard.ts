@@ -6,6 +6,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
+import { isUrlTooLong } from './url-length';
 
 /**
  * SSRF protection for user-supplied URLs (feed sources and outbound webhooks).
@@ -103,6 +104,7 @@ function parseAllowedHosts(csv: string | undefined): Set<string> {
 
 /** Synchronous shape check used both by the DTO constraint and by the runtime guard. */
 export function isSyntacticallySafeUrl(raw: string): boolean {
+  if (isUrlTooLong(raw)) return false;
   let url: URL;
   try {
     url = new URL(raw);
@@ -186,6 +188,12 @@ export async function safeFetch(
       currentUrl = (
         await assertUrlAllowed(next.toString(), allowedHostsCsv)
       ).toString();
+      // Cache validators describe the URL they came from: another one could
+      // answer 304 for content we never received.
+      const headers = new Headers(init.headers);
+      headers.delete('if-none-match');
+      headers.delete('if-modified-since');
+      init = { ...init, headers };
       continue;
     }
     return res;

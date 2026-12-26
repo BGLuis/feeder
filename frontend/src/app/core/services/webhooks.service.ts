@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
+import { firstValueFrom, Observable } from 'rxjs';
 import { API_BASE_URL } from '../api.token';
 
 export interface Webhook {
@@ -14,6 +15,14 @@ export interface Webhook {
   lastStatusCode?: number | null;
   lastError?: string | null;
   updatedAt?: string;
+}
+
+export interface WebhookDelivery {
+  id: string;
+  statusCode: number | null;
+  durationMs: number;
+  error: string | null;
+  createdAt: string;
 }
 
 @Injectable({
@@ -72,6 +81,15 @@ export class WebhooksService {
         error: (err) => reject(err),
       });
     });
+  }
+
+  /** Resolves when the test is queued; its outcome shows up in the deliveries. */
+  async testWebhook(id: string) {
+    await firstValueFrom(this.http.post(`${this.apiUrl}/${id}/test`, {}));
+  }
+
+  getDeliveries(id: string): Observable<WebhookDelivery[]> {
+    return this.http.get<WebhookDelivery[]>(`${this.apiUrl}/${id}/deliveries`);
   }
 
   async deleteWebhook(id: string) {

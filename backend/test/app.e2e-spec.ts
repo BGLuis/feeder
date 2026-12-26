@@ -41,6 +41,8 @@ import { AppModule } from './../src/app.module';
 import { User } from './../src/auth/entities/user.entity';
 import { setupApp } from './../src/setup-app';
 import { JwtService } from '@nestjs/jwt';
+import { AdminOverview, AdminService } from './../src/admin/admin.service';
+import { UserRole } from './../src/auth/entities/user.entity';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
@@ -100,6 +102,41 @@ describe('AppController (e2e)', () => {
           expect.arrayContaining([expect.stringContaining('unknownField')]),
         );
       });
+  });
+
+  describe('admin routes', () => {
+    const tokenFor = (role: UserRole) => {
+      // #36 reads the role from the database instead of trusting the token.
+      const user = { id: 'test-user-id', email: 'test@example.com', role };
+      jest
+        .spyOn(app.get(getRepositoryToken(User)), 'findOne')
+        .mockResolvedValue(user);
+      return jwtService.sign({ sub: user.id, email: user.email, role });
+    };
+
+    beforeAll(() => {
+      const adminService = app.get(AdminService);
+      jest
+        .spyOn(adminService, 'getOverview')
+        .mockResolvedValue({ totalSources: 7 } as AdminOverview);
+      jest.spyOn(adminService, 'getFailingSources').mockResolvedValue([]);
+    });
+
+    it.each(['/admin/overview', '/admin/sources/failing'])(
+      '%s (GET) is 401 without a token, 403 for a user and 200 for an admin',
+      async (path) => {
+        const server = app.getHttpServer();
+        await request(server).get(path).expect(401);
+        await request(server)
+          .get(path)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.USER)}`)
+          .expect(403);
+        await request(server)
+          .get(path)
+          .set('Authorization', `Bearer ${tokenFor(UserRole.ADMIN)}`)
+          .expect(200);
+      },
+    );
   });
 
   afterAll(async () => {

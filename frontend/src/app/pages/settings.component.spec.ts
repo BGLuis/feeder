@@ -108,6 +108,14 @@ describe('SettingsComponent', () => {
     expect(emailInput.value).toBe('test@example.com');
   });
 
+  it('offers the OPML import and export', () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="opml-export"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="opml-import"]')).toBeTruthy();
+  });
+
   it('does not render the removed Advanced Configuration JSON editor', () => {
     const fixture = TestBed.createComponent(SettingsComponent);
     fixture.detectChanges();

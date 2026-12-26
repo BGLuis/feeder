@@ -5,6 +5,7 @@ import { Job } from 'bullmq';
 import * as crypto from 'crypto';
 import { WebhooksProcessor } from './webhooks.processor';
 import { Webhook } from './entities/webhook.entity';
+import { WebhookDelivery } from './entities/webhook-delivery.entity';
 import { safeFetch, SsrfBlockedError } from '../common/net/ssrf-guard';
 import { encryptSecret } from '../common/crypto/secret-box';
 
@@ -38,10 +39,16 @@ function makeJob(
 describe('WebhooksProcessor', () => {
   let processor: WebhooksProcessor;
   let webhookRepo: { update: jest.Mock };
+  let deliveryRepo: { insert: jest.Mock; find: jest.Mock; delete: jest.Mock };
 
   beforeEach(async () => {
     webhookRepo = {
       update: jest.fn().mockResolvedValue({ affected: 1 }),
+    };
+    deliveryRepo = {
+      insert: jest.fn().mockResolvedValue({}),
+      find: jest.fn().mockResolvedValue([]),
+      delete: jest.fn().mockResolvedValue({}),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -49,6 +56,10 @@ describe('WebhooksProcessor', () => {
         WebhooksProcessor,
         { provide: ConfigService, useValue: { get: () => undefined } },
         { provide: getRepositoryToken(Webhook), useValue: webhookRepo },
+        {
+          provide: getRepositoryToken(WebhookDelivery),
+          useValue: deliveryRepo,
+        },
       ],
     }).compile();
     processor = module.get(WebhooksProcessor);
@@ -93,7 +104,9 @@ describe('WebhooksProcessor', () => {
   });
 
   it('discards (does not retry) a job blocked by the SSRF guard and records error', async () => {
-    mockedSafeFetch.mockRejectedValue(new SsrfBlockedError('blocked address'));
+    mockedSafeFetch.mockRejectedValue(
+      new SsrfBlockedError('mysql resolves to blocked address 172.18.0.2'),
+    );
 
     const result = await processor.process(
       makeJob({ targetUrl: 'http://169.254.169.254/' }),
@@ -102,8 +115,12 @@ describe('WebhooksProcessor', () => {
     expect(webhookRepo.update).toHaveBeenCalledWith('wh-1', {
       lastDeliveryAt: expect.any(Date),
       lastStatusCode: null,
-      lastError: expect.stringContaining('blocked address'),
+      lastError: 'Target could not be resolved or is not allowed',
     });
+    // The owner reads the log, so it must not map the internal network.
+    expect(JSON.stringify(deliveryRepo.insert.mock.calls)).not.toContain(
+      '172.18.0.2',
+    );
   });
 
   it('records network errors when safeFetch rejects', async () => {
@@ -157,5 +174,98 @@ describe('WebhooksProcessor', () => {
 
     expect(signed).toEqual(expected);
     expect(signed).not.toEqual(wrong);
+  });
+
+  describe('delivery log', () => {
+    const respondWith = (status: number) =>
+      mockedSafeFetch.mockResolvedValue({
+        ok: status < 300,
+        status,
+        body: null,
+      } as unknown as Response);
+
+    const expectLogged = (row: Record<string, unknown>) => {
+      expect(deliveryRepo.insert).toHaveBeenCalledTimes(1);
+      expect(deliveryRepo.insert).toHaveBeenCalledWith({
+        webhook: { id: 'wh-1' },
+        durationMs: expect.any(Number),
+        ...row,
+      });
+    };
+
+    it('logs the status code of a delivery', async () => {
+      respondWith(200);
+
+      await processor.process(makeJob({}));
+
+      expectLogged({ statusCode: 200, error: null });
+    });
+
+    it('logs a failed attempt without the target URL, which may carry a token', async () => {
+      respondWith(500);
+
+      await expect(
+        processor.process(
+          makeJob({ targetUrl: 'https://hooks.example.com/T0/s3cr3t' }),
+        ),
+      ).rejects.toThrow('500');
+
+      expectLogged({
+        statusCode: 500,
+        error: expect.not.stringContaining('s3cr3t'),
+      });
+    });
+
+    it('redacts URLs quoted by a network error and keeps its cause code', async () => {
+      mockedSafeFetch.mockRejectedValue(
+        new TypeError('fetch failed for https://hooks.example.com/T0/s3cr3t', {
+          cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }),
+        }),
+      );
+
+      await expect(processor.process(makeJob({}))).rejects.toThrow();
+
+      expectLogged({
+        statusCode: null,
+        error: 'fetch failed for [url] (ECONNREFUSED)',
+      });
+    });
+
+    it('logs the attempt when the secret cannot be decrypted', async () => {
+      await expect(
+        processor.process(makeJob({ secret: 'v1.AAAA.AAAA.AAAA' })),
+      ).rejects.toThrow();
+
+      expectLogged({
+        statusCode: null,
+        error: 'Signing secret could not be decrypted',
+      });
+      expect(mockedSafeFetch).not.toHaveBeenCalled();
+    });
+
+    it('deletes what falls behind the newest 20', async () => {
+      respondWith(200);
+      deliveryRepo.find.mockResolvedValue([{ id: 'old-1' }, { id: 'old-2' }]);
+
+      await processor.process(makeJob({}));
+
+      expect(deliveryRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { webhook: { id: 'wh-1' } },
+          order: { createdAt: 'DESC', id: 'DESC' },
+          skip: 20,
+        }),
+      );
+      expect(deliveryRepo.delete).toHaveBeenCalledWith(['old-1', 'old-2']);
+    });
+
+    it('does not turn a delivered webhook into a retry when the log fails', async () => {
+      respondWith(200);
+      deliveryRepo.insert.mockRejectedValue(new Error('db down'));
+
+      await expect(processor.process(makeJob({}))).resolves.toEqual({
+        status: 200,
+      });
+    });
   });
 });
