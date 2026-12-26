@@ -214,6 +214,7 @@ export interface NotificationsResponse {
 export interface OpmlImportResult {
   imported: number;
   alreadySubscribed: number;
+  remaining: number;
   rejected: Array<{ url: string; reason: string }>;
 }
 

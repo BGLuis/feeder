@@ -3,7 +3,11 @@ import { Source, SourceType } from './entities/source.entity';
 import { Subscription } from './entities/subscription.entity';
 import { FETCH_SPACING_MS } from './feeds.scheduler';
 import { FeedsService } from './feeds.service';
-import { OPML_MAX_FEEDS, OpmlService } from './opml.service';
+import {
+  OPML_MAX_FEEDS,
+  OPML_MAX_NEW_FEEDS,
+  OpmlService,
+} from './opml.service';
 
 /** Repositories in memory behind the real FeedsService. */
 function createStore() {
@@ -89,7 +93,12 @@ describe('OpmlService', () => {
     const result = await store.opml.importFeeds('bia', Buffer.from(opml));
 
     expect(omitted).toBe(0);
-    expect(result).toEqual({ imported: 3, alreadySubscribed: 0, rejected: [] });
+    expect(result).toEqual({
+      imported: 3,
+      alreadySubscribed: 0,
+      remaining: 0,
+      rejected: [],
+    });
     const exported = await listFeeds('ana');
     expect(exported.map((f) => f.tags)).toEqual([
       ['news', 'AI/ML', 'São Paulo'],
@@ -175,6 +184,7 @@ describe('OpmlService', () => {
     expect(result).toEqual({
       imported: 1,
       alreadySubscribed: 0,
+      remaining: 0,
       rejected: [
         { url: 'https://a.example/rss', reason: 'could not be saved' },
       ],
@@ -190,7 +200,12 @@ describe('OpmlService', () => {
 
     const again = await store.opml.importFeeds('ana', opml);
 
-    expect(again).toEqual({ imported: 0, alreadySubscribed: 2, rejected: [] });
+    expect(again).toEqual({
+      imported: 0,
+      alreadySubscribed: 2,
+      remaining: 0,
+      rejected: [],
+    });
     expect(await listFeeds('ana')).toHaveLength(2);
   });
 
@@ -276,6 +291,51 @@ describe('OpmlService', () => {
 
     await store.feeds.subscribe('eva', { url: 'https://known.example/rss' });
     expect(store.queue.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('shortens a name that is too long instead of rejecting the feed', async () => {
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(
+        `<outline text="${'n'.repeat(250)}" xmlUrl="https://a.example/rss"/>`,
+      ),
+    );
+
+    expect(result.rejected).toEqual([]);
+    expect((await listFeeds('ana'))[0].customName).toBe('n'.repeat(200));
+  });
+
+  it('recognises a private feed stored with spaces around its address', async () => {
+    await store.feeds.subscribe('ana', {
+      url: ' https://a.example/rss ',
+      isPrivate: true,
+    });
+    const { opml } = await store.opml.exportFeeds('ana');
+
+    const result = await store.opml.importFeeds('ana', Buffer.from(opml));
+
+    expect(result).toMatchObject({ imported: 0, alreadySubscribed: 1 });
+    expect(await listFeeds('ana')).toHaveLength(1);
+  });
+
+  it('imports a large file in parts: known and invalid feeds do not use up a part', async () => {
+    const opml = file(
+      outline('http://127.0.0.1/') +
+        Array.from({ length: OPML_MAX_NEW_FEEDS + 2 }, (_, i) =>
+          outline(`https://a.example/${i}`),
+        ).join(''),
+    );
+
+    expect(await store.opml.importFeeds('ana', opml)).toMatchObject({
+      imported: OPML_MAX_NEW_FEEDS,
+      alreadySubscribed: 0,
+      remaining: 2,
+    });
+    expect(await store.opml.importFeeds('ana', opml)).toMatchObject({
+      imported: 2,
+      alreadySubscribed: OPML_MAX_NEW_FEEDS,
+      remaining: 0,
+    });
   });
 
   it('stores nothing when the file lists more feeds than allowed', async () => {

@@ -105,6 +105,7 @@ describe('OpmlConfigComponent', () => {
     req.flush({
       imported: 3,
       alreadySubscribed: 1,
+      remaining: 0,
       rejected: [{ url: 'http://127.0.0.1/', reason: 'not a public address' }],
     });
     await settle();
@@ -112,6 +113,19 @@ describe('OpmlConfigComponent', () => {
     expect(root.textContent).toContain('Imported: 3. Already subscribed: 1. Rejected: 1.');
     expect(root.textContent).toContain('http://127.0.0.1/');
     expect(root.textContent).toContain('not a public address');
+    expect(root.textContent).not.toContain('Import the same file again');
+  });
+
+  it('asks for the same file again when part of it is left', async () => {
+    const { root, settle, chooseFile } = render();
+
+    chooseFile(file);
+    http
+      .expectOne('/api/feeds/opml')
+      .flush({ imported: 500, alreadySubscribed: 0, remaining: 12, rejected: [] });
+    await settle();
+
+    expect(root.textContent).toContain('Feeds left: 12. Import the same file again to continue.');
   });
 
   it('explains a 413 even when the proxy answers it with an HTML page', async () => {

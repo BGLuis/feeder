@@ -85,7 +85,7 @@ import { SettingRowComponent } from '../ui/molecules/setting-row.component';
         }
         @if (result(); as res) {
           <app-alert
-            [tone]="res.rejected.length > 0 ? 'warning' : 'success'"
+            [tone]="res.rejected.length > 0 || res.remaining > 0 ? 'warning' : 'success'"
             [title]="
               'SETTINGS.OPML_IMPORT_DONE'
                 | translate
@@ -96,6 +96,11 @@ import { SettingRowComponent } from '../ui/molecules/setting-row.component';
                     }
             "
           >
+            @if (res.remaining > 0) {
+              <p class="mt-2">
+                {{ 'SETTINGS.OPML_REMAINING' | translate: { count: res.remaining } }}
+              </p>
+            }
             @if (res.rejected.length > 0) {
               <p class="mt-2">{{ 'SETTINGS.OPML_REJECTED' | translate }}:</p>
               <ul class="mt-1 max-h-60 overflow-y-auto flex flex-col gap-1.5" tabindex="0">

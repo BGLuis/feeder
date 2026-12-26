@@ -14,7 +14,9 @@ import { buildOpml, parseOpml } from './opml.helper';
 
 /** Stays below the 1 MB body limit nginx applies by default. */
 export const OPML_MAX_BYTES = 512 * 1024;
-export const OPML_MAX_FEEDS = 500;
+export const OPML_MAX_FEEDS = 5000;
+/** New feeds one request subscribes to; sending the file again goes on. */
+export const OPML_MAX_NEW_FEEDS = 500;
 const NAME_MAX_LENGTH = 200;
 /**
  * Every feed costs a few disk writes, and nginx gives up on the answer after
@@ -25,6 +27,8 @@ const SUBSCRIBE_CONCURRENCY = 5;
 export interface OpmlImportResult {
   imported: number;
   alreadySubscribed: number;
+  /** Valid new feeds left for the next import of the same file. */
+  remaining: number;
   rejected: { url: string; reason: string }[];
 }
 
@@ -82,11 +86,14 @@ export class OpmlService {
     // subscribe() never reuses a private Source, so importing a private feed
     // again would duplicate it instead of raising a conflict.
     const subscriptions = await this.feedsService.findAll(userId);
-    const subscribedUrls = new Set(subscriptions.map((s) => s.source.url));
+    const subscribedUrls = new Set(
+      subscriptions.map((s) => s.source.url.trim()),
+    );
 
     const result: OpmlImportResult = {
       imported: 0,
       alreadySubscribed: 0,
+      remaining: 0,
       rejected: [],
     };
     const accepted: SubscribeDto[] = [];
@@ -111,7 +118,11 @@ export class OpmlService {
         result.rejected.push({ url, reason });
         continue;
       }
-      accepted.push(dto);
+      if (accepted.length < OPML_MAX_NEW_FEEDS) {
+        accepted.push(dto);
+      } else {
+        result.remaining++;
+      }
     }
 
     for (let i = 0; i < accepted.length; i += SUBSCRIBE_CONCURRENCY) {
