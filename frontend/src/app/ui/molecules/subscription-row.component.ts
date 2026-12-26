@@ -27,7 +27,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
   ],
   template: `
     <div
-      class="flex flex-col @2xl:flex-row @2xl:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 rounded-[inherit] group"
+      class="flex flex-col @2xl:flex-row @2xl:items-center justify-between gap-4 p-5 hover:bg-bg-hover transition-colors border-b border-border-subtle last:border-b-0 group"
     >
       <div class="flex items-center gap-4 min-w-0 flex-1">
         <app-source-mark
@@ -75,36 +75,21 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
           </div>
 
           @if (feed().source?.lastError) {
-            <div
-              class="relative w-fit max-w-full mt-1"
-              (mouseenter)="errorHovered.set(true)"
-              (mouseleave)="errorHovered.set(false)"
-              (focusin)="errorFocused.set(true)"
-              (focusout)="errorFocused.set(false)"
-              (document:keydown.escape)="errorHovered.set(false); errorFocused.set(false)"
+            <button
+              type="button"
+              class="block max-w-full truncate mt-1 rounded-sm text-left text-xs text-text-danger underline decoration-dotted underline-offset-2 hover:decoration-solid focus-visible:outline-hidden focus-visible:shadow-focus-ring"
+              [attr.aria-expanded]="errorExpanded()"
+              (click)="errorExpanded.set(!errorExpanded())"
             >
-              <button
-                type="button"
-                class="block max-w-full truncate rounded-sm text-left text-xs text-text-danger focus-visible:outline-hidden focus-visible:shadow-focus-ring"
-                [attr.aria-describedby]="errorTooltipId()"
-              >
+              @if (errorExpanded()) {
+                {{ 'FEED.FAILED_AT' | translate: { time: lastErrorRelative() } }}
+              } @else {
                 {{ feed().source.lastError }}
-              </button>
-              <div
-                role="tooltip"
-                tabindex="-1"
-                [id]="errorTooltipId()"
-                [class.hidden]="!errorHovered() && !errorFocused()"
-                class="absolute left-0 top-full z-20 w-max max-w-[min(28rem,60vw)] max-h-60 overflow-y-auto rounded-lg border border-border-default bg-bg-surface p-3 text-xs text-text-primary shadow-elevation-2"
-              >
-                @if (lastErrorRelative()) {
-                  <p class="mb-1 text-text-tertiary">
-                    {{ 'FEED.FAILED_AT' | translate: { time: lastErrorRelative() } }}
-                  </p>
-                }
-                <p class="whitespace-pre-wrap break-words">{{ feed().source.lastError }}</p>
-              </div>
-            </div>
+              }
+            </button>
+            @if (errorExpanded()) {
+              <p class="mt-1 text-xs text-text-danger whitespace-pre-wrap wrap-anywhere">{{ feed().source.lastError }}</p>
+            }
           }
         </div>
       </div>
@@ -185,9 +170,7 @@ export class SubscriptionRowComponent {
   sourceType = computed(() => this.feed().source?.type as string | undefined);
   deliveryMode = computed(() => this.feed().source?.deliveryMode as string | undefined);
 
-  errorHovered = signal(false);
-  errorFocused = signal(false);
-  errorTooltipId = computed(() => `feed-error-${this.feed().id}`);
+  errorExpanded = signal(false);
 
   // consecutiveMisses is not a failure: it also grows when a feed has no new posts.
   health = computed<'ok' | 'failing' | 'waiting'>(() => {

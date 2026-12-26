@@ -18,10 +18,6 @@ describe('SubscriptionRowComponent source health', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  function tooltip() {
-    return fixture.nativeElement.querySelector('[role="tooltip"]') as HTMLElement;
-  }
-
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideTranslateService({ lang: 'en' })] });
     const translate = TestBed.inject(TranslateService);
@@ -57,44 +53,30 @@ describe('SubscriptionRowComponent source health', () => {
     expect(row.textContent).not.toContain('Waiting');
   });
 
-  it('opens the full error and its time on keyboard focus and closes it with Escape', () => {
+  it('expands the truncated error into its full text and time, and collapses it again', () => {
+    const lastError = 'page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "https://example.com"';
     const row = render({
-      lastError: 'getaddrinfo ENOTFOUND example.com',
+      lastError,
       lastErrorAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
     });
-    const trigger = row.querySelector('button[aria-describedby]') as HTMLButtonElement;
-    expect(tooltip().classList).toContain('hidden');
+    const toggle = row.querySelector('button[aria-expanded]') as HTMLButtonElement;
+    const click = () => {
+      toggle.click();
+      fixture.detectChanges();
+    };
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('page.goto');
+    expect(row.textContent).not.toContain('2 hours ago');
 
-    trigger.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
-    fixture.detectChanges();
-    expect(tooltip().classList).not.toContain('hidden');
-    expect(tooltip().textContent).toContain('getaddrinfo ENOTFOUND example.com');
-    expect(tooltip().textContent).toContain('2 hours ago');
-    expect(trigger.getAttribute('aria-describedby')).toBe(tooltip().id);
+    click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(toggle.textContent).toContain('Failed 2 hours ago');
+    expect(toggle.nextElementSibling?.textContent).toBe(lastError);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    fixture.detectChanges();
-    expect(tooltip().classList).toContain('hidden');
-  });
-
-  it('stays open when the user presses inside it, so the error can be selected and copied', () => {
-    const row = render({ lastError: 'getaddrinfo ENOTFOUND example.com' });
-    document.body.append(row);
-    const trigger = row.querySelector('button[aria-describedby]') as HTMLButtonElement;
-
-    trigger.focus();
-    tooltip().focus();
-    fixture.detectChanges();
-    expect(document.activeElement).toBe(tooltip());
-    expect(tooltip().classList).not.toContain('hidden');
-
-    tooltip().parentElement!.dispatchEvent(new MouseEvent('mouseleave'));
-    fixture.detectChanges();
-    expect(tooltip().classList).not.toContain('hidden');
-
-    tooltip().blur();
-    fixture.detectChanges();
-    expect(tooltip().classList).toContain('hidden');
+    click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('page.goto');
+    expect(toggle.nextElementSibling).toBeNull();
   });
 
   it('gives the retry a date only when it is not today', () => {
