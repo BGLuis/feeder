@@ -28,13 +28,16 @@ export function hasHiddenConfig(source: Source): boolean {
   return !source.isPrivate && Boolean(source.selectors || source.apiConfig);
 }
 
-/** Playwright's selector errors (`page.$$: …`) quote the selector they got. */
+/**
+ * Playwright's query errors (`page.$$: …`) can quote the selector, whole or in
+ * part. Others with that prefix are unrelated to it, hence the neutral text.
+ */
 function visibleError(source: Source): string | null {
-  const quotesSelector = /^(page|elementHandle)\.\$/.test(
+  const mayQuoteSelector = /^(page|elementHandle)\.\$/.test(
     source.lastError ?? '',
   );
-  return quotesSelector && hasHiddenConfig(source)
-    ? 'A selector of this source failed'
+  return mayQuoteSelector && hasHiddenConfig(source)
+    ? 'Could not extract items from this page'
     : source.lastError;
 }
 

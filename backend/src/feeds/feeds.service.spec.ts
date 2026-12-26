@@ -257,6 +257,7 @@ describe('FeedsService', () => {
     it.each([
       'page.$$: Unexpected token "" while parsing css selector "div[secret=". Did you mean to CSS.escape it?',
       "elementHandle.$: SyntaxError: Failed to execute 'querySelectorAll' on 'Document': 'a:secret(1)' is not a valid selector.",
+      'page.$$: Target page, context or browser has been closed',
     ])(
       'findAll does not quote a hidden selector through lastError: %s',
       async (lastError) => {
@@ -268,8 +269,9 @@ describe('FeedsService', () => {
 
         const [shared, own] = await service.findAll('user-1');
 
-        expect(shared.source.lastError).toBeTruthy();
-        expect(shared.source.lastError).not.toContain('secret');
+        expect(shared.source.lastError).toBe(
+          'Could not extract items from this page',
+        );
         expect(own.source.lastError).toBe(lastError);
       },
     );
