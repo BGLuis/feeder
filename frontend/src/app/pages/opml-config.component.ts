@@ -105,8 +105,8 @@ import { SettingRowComponent } from '../ui/molecules/setting-row.component';
               <p class="mt-2">{{ 'SETTINGS.OPML_REJECTED' | translate }}:</p>
               <ul class="mt-1 max-h-60 overflow-y-auto flex flex-col gap-1.5" tabindex="0">
                 @for (item of res.rejected; track item.url) {
-                  <li class="break-all">
-                    <span class="font-mono text-xs">{{ item.url }}</span>
+                  <li>
+                    <span class="font-mono text-xs break-all">{{ item.url }}</span>
                     <span class="block text-xs opacity-90">{{ item.reason }}</span>
                   </li>
                 }
