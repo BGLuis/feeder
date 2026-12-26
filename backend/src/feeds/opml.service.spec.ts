@@ -261,6 +261,23 @@ describe('OpmlService', () => {
     });
   });
 
+  it('does not fetch a feed that was already fetched, which would push back its schedule', async () => {
+    await store.feeds.subscribe('bia', { url: 'https://known.example/rss' });
+    const [{ source }] = await store.feeds.findAll('bia');
+    source.lastFetchAt = new Date();
+    store.queue.add.mockClear();
+
+    const result = await store.opml.importFeeds(
+      'ana',
+      file(outline('https://known.example/rss')),
+    );
+    expect(result.imported).toBe(1);
+    expect(store.queue.add).not.toHaveBeenCalled();
+
+    await store.feeds.subscribe('eva', { url: 'https://known.example/rss' });
+    expect(store.queue.add).toHaveBeenCalledTimes(1);
+  });
+
   it('stores nothing when the file lists more feeds than allowed', async () => {
     const outlines = Array.from({ length: OPML_MAX_FEEDS + 1 }, (_, i) =>
       outline(`https://a.example/${i}`),

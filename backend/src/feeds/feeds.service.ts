@@ -128,7 +128,11 @@ export class FeedsService {
       throw err;
     }
 
-    await this.enqueueFetch(source, encryptedState, fetchDelayMs);
+    // A fetch that finds nothing new counts as a miss and pushes the next one
+    // back for every subscriber, so a bulk import leaves known feeds alone.
+    if (fetchDelayMs === undefined || !source.lastFetchAt) {
+      await this.enqueueFetch(source, encryptedState, fetchDelayMs);
+    }
 
     return saved;
   }
