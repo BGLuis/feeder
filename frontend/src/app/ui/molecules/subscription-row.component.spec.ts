@@ -77,6 +77,26 @@ describe('SubscriptionRowComponent source health', () => {
     expect(tooltip().classList).toContain('hidden');
   });
 
+  it('stays open when the user presses inside it, so the error can be selected and copied', () => {
+    const row = render({ lastError: 'getaddrinfo ENOTFOUND example.com' });
+    document.body.append(row);
+    const trigger = row.querySelector('button[aria-describedby]') as HTMLButtonElement;
+
+    trigger.focus();
+    tooltip().focus();
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(tooltip());
+    expect(tooltip().classList).not.toContain('hidden');
+
+    tooltip().parentElement!.dispatchEvent(new MouseEvent('mouseleave'));
+    fixture.detectChanges();
+    expect(tooltip().classList).not.toContain('hidden');
+
+    tooltip().blur();
+    fixture.detectChanges();
+    expect(tooltip().classList).toContain('hidden');
+  });
+
   it('gives the retry a date only when it is not today', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 0, 10, 9, 0) });
     try {

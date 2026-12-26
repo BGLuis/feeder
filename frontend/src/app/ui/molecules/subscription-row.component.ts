@@ -77,11 +77,11 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
           @if (feed().source?.lastError) {
             <div
               class="relative w-fit max-w-full mt-1"
-              (mouseenter)="errorOpen.set(true)"
-              (mouseleave)="errorOpen.set(false)"
-              (focusin)="errorOpen.set(true)"
-              (focusout)="errorOpen.set(false)"
-              (document:keydown.escape)="errorOpen.set(false)"
+              (mouseenter)="errorHovered.set(true)"
+              (mouseleave)="errorHovered.set(false)"
+              (focusin)="errorFocused.set(true)"
+              (focusout)="errorFocused.set(false)"
+              (document:keydown.escape)="errorHovered.set(false); errorFocused.set(false)"
             >
               <button
                 type="button"
@@ -92,8 +92,9 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
               </button>
               <div
                 role="tooltip"
+                tabindex="-1"
                 [id]="errorTooltipId()"
-                [class.hidden]="!errorOpen()"
+                [class.hidden]="!errorHovered() && !errorFocused()"
                 class="absolute left-0 top-full z-20 w-max max-w-[min(28rem,60vw)] max-h-60 overflow-y-auto rounded-lg border border-border-default bg-bg-surface p-3 text-xs text-text-primary shadow-elevation-2"
               >
                 @if (lastErrorRelative()) {
@@ -184,7 +185,8 @@ export class SubscriptionRowComponent {
   sourceType = computed(() => this.feed().source?.type as string | undefined);
   deliveryMode = computed(() => this.feed().source?.deliveryMode as string | undefined);
 
-  errorOpen = signal(false);
+  errorHovered = signal(false);
+  errorFocused = signal(false);
   errorTooltipId = computed(() => `feed-error-${this.feed().id}`);
 
   // consecutiveMisses is not a failure: it also grows when a feed has no new posts.
