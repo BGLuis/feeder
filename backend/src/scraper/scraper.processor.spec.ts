@@ -798,6 +798,72 @@ describe('ScraperProcessor', () => {
       );
     });
 
+    describe('payload template', () => {
+      const dispatchWith = async (payloadTemplate: string) => {
+        parseStringMock.mockResolvedValue({
+          items: [
+            {
+              title: 'Say "hi"',
+              link: 'https://feed.example/a',
+              content: 'line one\nline two',
+              enclosure: {
+                url: 'https://feed.example/a.jpg',
+                type: 'image/jpeg',
+              },
+            },
+          ],
+        });
+        subRepo.find.mockResolvedValue([{ user: { id: 'u1' }, tags: [] }]);
+        webhookQb.getMany.mockResolvedValue([
+          {
+            id: 'w1',
+            url: 'https://hook.example',
+            secret: 's'.repeat(16),
+            triggerType: 'ALL',
+            user: { id: 'u1' },
+            payloadTemplate,
+          },
+        ]);
+        await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+      };
+
+      it('fills every placeholder of a custom template with the escaped article values', async () => {
+        await dispatchWith(
+          '{"t":"{{item.title}}","u":"{{item.url}}","c":"{{item.content}}","i":"{{item.imageUrl}}","f":"{{feed.name}}","again":"{{item.title}}"}',
+        );
+
+        expect(webhooksQueue.add).toHaveBeenCalledTimes(1);
+        expect(webhooksQueue.add.mock.calls[0][1].payload).toEqual({
+          t: 'Say "hi"',
+          u: 'https://feed.example/a',
+          c: 'line one\nline two',
+          i: 'https://feed.example/a.jpg',
+          f: rssSource.name,
+          again: 'Say "hi"',
+        });
+      });
+
+      it('sends the default payload when the webhook has no template', async () => {
+        await dispatchWith('');
+
+        expect(webhooksQueue.add.mock.calls[0][1].payload).toEqual({
+          event: 'new_article',
+          feed: rssSource.name,
+          article: {
+            title: 'Say "hi"',
+            url: 'https://feed.example/a',
+            image: 'https://feed.example/a.jpg',
+          },
+        });
+      });
+
+      it('skips a webhook whose template is not valid JSON', async () => {
+        await dispatchWith('{"t": {{item.title}}');
+
+        expect(webhooksQueue.add).not.toHaveBeenCalled();
+      });
+    });
+
     it('does not fan out to webhooks whose owner is not a subscriber', async () => {
       parseStringMock.mockResolvedValue({
         items: [{ title: 'T', link: 'https://feed.example/a' }],

@@ -18,6 +18,7 @@ import { Article } from '../feeds/entities/article.entity';
 import { Source, SourceType } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
 import { Webhook } from '../webhooks/entities/webhook.entity';
+import { renderWebhookPayload } from '../webhooks/webhook-payload';
 import {
   ApiConfig,
   customFeedMatchesSubscription,
@@ -1767,31 +1768,12 @@ export class ScraperProcessor
     article: Article,
     source: Source,
   ): any | null {
-    const template =
-      webhook.payloadTemplate ||
-      JSON.stringify({
-        event: 'new_article',
-        feed: '{{feed.name}}',
-        article: {
-          title: '{{item.title}}',
-          url: '{{item.url}}',
-          image: '{{item.imageUrl}}',
-        },
-      });
-
-    // Every substitution is JSON-string-escaped so scraped values can never
-    // break out of their string position or inject structure.
-    const esc = (v: string | null | undefined) =>
-      JSON.stringify(v ?? '').slice(1, -1);
-    const rendered = template
-      .replace(/\{\{item\.title\}\}/g, esc(article.title))
-      .replace(/\{\{item\.url\}\}/g, esc(article.url))
-      .replace(/\{\{item\.content\}\}/g, esc(article.content))
-      .replace(/\{\{item\.imageUrl\}\}/g, esc(article.imageUrl))
-      .replace(/\{\{feed\.name\}\}/g, esc(source.name));
-
     try {
-      return JSON.parse(rendered);
+      return renderWebhookPayload(
+        webhook.payloadTemplate,
+        article,
+        source.name,
+      );
     } catch (e) {
       this.logger.error(
         `Invalid payload template for webhook ${webhook.id}`,
