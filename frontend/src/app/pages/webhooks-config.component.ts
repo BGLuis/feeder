@@ -349,6 +349,8 @@ export class WebhooksConfigComponent implements OnInit {
   }
 
   async testWebhook(webhook: Webhook) {
+    // The button is only aria-disabled, so that it keeps the keyboard focus.
+    if (this.testing()) return;
     this.testing.set(true);
     try {
       await this.webhooksService.testWebhook(webhook.id);

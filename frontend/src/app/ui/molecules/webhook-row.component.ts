@@ -78,8 +78,8 @@ import { ToggleComponent } from '../atoms/toggle.component';
         <button
           type="button"
           (click)="test.emit()"
-          [disabled]="testing()"
-          class="p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          [attr.aria-disabled]="testing()"
+          class="p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
           [title]="'WEBHOOKS.TEST' | translate"
           [attr.aria-label]="'WEBHOOKS.TEST' | translate"
         >

@@ -124,6 +124,27 @@ describe('WebhooksConfigComponent', () => {
       expect(page.querySelector('app-webhook-deliveries-modal')?.textContent).toContain('HTTP 200');
     });
 
+    it('ignores a second press while sending and returns focus to the button afterwards', async () => {
+      const button = page.querySelector('button[aria-label="Send test"]') as HTMLButtonElement;
+      button.focus();
+      click('Send test');
+
+      // Browsers drop focus from a natively disabled button, and the modal would
+      // then have nothing to give it back to.
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      click('Send test');
+      http.expectOne('/api/webhooks/wh-1/test').flush({ queued: true });
+      await settle();
+      await settle();
+      expect(page.querySelector('[role="dialog"]')?.contains(document.activeElement)).toBe(true);
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      await settle();
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute('aria-disabled')).toBe('false');
+    });
+
     it('shows why the server refused the test', async () => {
       click('Send test');
       http
