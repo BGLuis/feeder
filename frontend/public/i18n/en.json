@@ -311,7 +311,10 @@
     "CLUSTER_TITLE": "Clustered Story",
     "CLUSTER_SUBTITLE": "{{count}} articles covering this story",
     "CLUSTER_ERROR": "Could not load clustered sources",
-    "SEARCH_RESULTS": "Search results"
+    "SEARCH_RESULTS": "Search results",
+    "MARK_ALL_READ": "Mark all as read",
+    "MARKED_ALL_READ": "Articles marked as read",
+    "MARK_ALL_READ_ERROR": "Could not mark everything as read"
   },
   "DISCOVER": {
     "SEARCHING": "Looking for feeds…",

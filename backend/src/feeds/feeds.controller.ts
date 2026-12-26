@@ -24,8 +24,10 @@ import { Public } from '../auth/public.decorator';
 import {
   CreateCustomFeedDto,
   DiscoverFeedsDto,
+  ImportArticleStatesDto,
   ListArticlesQueryDto,
   ListNotificationsQueryDto,
+  MarkArticlesReadDto,
   SetArticleFeedbackDto,
   SetArticleReadDto,
   SetArticleSavedDto,
@@ -114,9 +116,30 @@ export class FeedsController {
     return this.feedsService.getStats(req.user.id);
   }
 
+  @Get('unread-counts')
+  async getUnreadCounts(@Request() req: any) {
+    return this.feedsService.getUnreadCounts(req.user.id);
+  }
+
   @Get('articles')
   async getArticles(@Request() req: any, @Query() query: ListArticlesQueryDto) {
     return this.feedsService.getArticles(req.user.id, query);
+  }
+
+  @Post('articles/mark-read')
+  async markArticlesRead(
+    @Request() req: any,
+    @Body() body: MarkArticlesReadDto,
+  ) {
+    return this.feedsService.markArticlesRead(req.user.id, body);
+  }
+
+  @Post('articles/state/import')
+  async importArticleStates(
+    @Request() req: any,
+    @Body() body: ImportArticleStatesDto,
+  ) {
+    return this.feedsService.importArticleStates(req.user.id, body);
   }
 
   @Post('articles/:id/read')

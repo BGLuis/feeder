@@ -311,7 +311,10 @@
     "CLUSTER_TITLE": "Historia Agrupada",
     "CLUSTER_SUBTITLE": "{{count}} artículos sobre este tema",
     "CLUSTER_ERROR": "No se pudieron cargar las fuentes agrupadas",
-    "SEARCH_RESULTS": "Resultados de la búsqueda"
+    "SEARCH_RESULTS": "Resultados de la búsqueda",
+    "MARK_ALL_READ": "Marcar todo como leído",
+    "MARKED_ALL_READ": "Artículos marcados como leídos",
+    "MARK_ALL_READ_ERROR": "No se pudo marcar todo como leído"
   },
   "DISCOVER": {
     "SEARCHING": "Buscando feeds…",

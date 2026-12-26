@@ -23,7 +23,14 @@ import { ThemeService } from '../core/theme.service';
 import { ToastService } from '../core/services/toast.service';
 import { Subject, Subscription } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
-import { LucideRefreshCw, LucideFlame, LucideLayers, LucideExternalLink, LucideSearch } from '@lucide/angular';
+import {
+  LucideRefreshCw,
+  LucideCheckCheck,
+  LucideFlame,
+  LucideLayers,
+  LucideExternalLink,
+  LucideSearch,
+} from '@lucide/angular';
 import { PageHeaderComponent } from '../ui/molecules/page-header.component';
 import { ArticleCardComponent, ArticleDensity } from '../ui/molecules/article-card.component';
 import { DigestBatchCardComponent } from '../ui/molecules/digest-batch-card.component';
@@ -50,7 +57,8 @@ interface ArticleGroup {
 const DENSITY_KEY = 'feeder_reader_density';
 const READ_KEY = 'feeder_read_articles';
 const SAVED_KEY = 'feeder_saved_articles';
-const LOCAL_CAP = 1000;
+const IMPORT_MAX = 1000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Component({
   selector: 'app-reader',
@@ -58,6 +66,7 @@ const LOCAL_CAP = 1000;
   imports: [
     CommonModule,
     LucideRefreshCw,
+    LucideCheckCheck,
     LucideFlame,
     LucideLayers,
     LucideExternalLink,
@@ -84,7 +93,18 @@ const LOCAL_CAP = 1000;
         [title]="'TIMELINE.TITLE' | translate"
         [subtitle]="headerSubtitle()"
       >
-        <div actions class="flex items-center gap-2">
+        <div actions class="flex flex-wrap items-center gap-2">
+          @if (canMarkAllRead()) {
+            <app-button
+              (click)="markAllRead()"
+              [disabled]="loading() || nothingToMark()"
+              variant="secondary"
+              size="md"
+            >
+              <svg lucideCheckCheck class="w-4 h-4" aria-hidden="true"></svg>
+              <span>{{ 'TIMELINE.MARK_ALL_READ' | translate }}</span>
+            </app-button>
+          }
           <app-button
             (click)="refresh(true)"
             [disabled]="loading()"
@@ -501,8 +521,8 @@ export class ReaderComponent implements OnInit, OnDestroy {
   density = signal<Density>(this.readDensity());
   view = signal<ViewFilter>('all');
 
-  readIds = signal<Set<string>>(this.readSet(READ_KEY));
-  savedIds = signal<Set<string>>(this.readSet(SAVED_KEY));
+  readIds = signal<Set<string>>(new Set());
+  savedIds = signal<Set<string>>(new Set());
 
   page = signal(1);
   hasMore = signal(true);
@@ -553,6 +573,10 @@ export class ReaderComponent implements OnInit, OnDestroy {
   private searchSubject = new Subject<string>();
   private searchSub?: Subscription;
   private limit = 20;
+  private listShrank = false;
+  /** Flags changed here that a list response may not reflect yet, by `read:<id>` or `saved:<id>`. */
+  private changes = new Map<string, { value: boolean; saving: boolean }>();
+  private saves = new Set<Promise<void>>();
 
   private observer?: IntersectionObserver;
   private _scrollAnchor?: ElementRef;
@@ -564,7 +588,29 @@ export class ReaderComponent implements OnInit, OnDestroy {
     }
   }
 
-  unreadCount = computed(() => this.articles().filter((a) => !this.readIds().has(a.id)).length);
+  /** The server total can be older than the list, so never report less than what is listed. */
+  unreadCount = computed(() => {
+    const stats = this.feedsService.stats?.();
+    const tag = this.selectedTag();
+    const total = tag
+      ? stats?.perTagCounts?.find((item) => item.tag === tag)?.unreadCount
+      : stats?.unreadCount;
+    return Math.max(
+      total ?? 0,
+      this.articles().filter((a) => !this.readIds().has(a.id)).length,
+    );
+  });
+
+  /** The server marks by tag and date only, so the button hides when the list is narrower than that. */
+  canMarkAllRead = computed(
+    () =>
+      (this.view() === 'all' || this.view() === 'unread') &&
+      !this.searchQuery() &&
+      !this.trendingOnly(),
+  );
+
+  /** Without listed articles there is no date up to which the user could have seen them. */
+  nothingToMark = computed(() => this.unreadCount() === 0 || this.articles().length === 0);
 
   headerSubtitle = computed(() => {
     const base =
@@ -664,14 +710,21 @@ export class ReaderComponent implements OnInit, OnDestroy {
       this.view.set(qpView);
     }
 
-    this.loadTags();
-    this.loadTrending();
     this.searchSub = this.searchSubject
       .pipe(debounceTime(400), distinctUntilChanged())
       .subscribe((query) => {
         this.searchQuery.set(query);
         this.refresh();
       });
+
+    const localRead = this.readLocalIds(READ_KEY);
+    const localSaved = this.readLocalIds(SAVED_KEY);
+    if (localRead || localSaved) {
+      await this.uploadLocalState(localRead ?? [], localSaved ?? []);
+    }
+
+    this.loadTags();
+    this.loadTrending();
     this.loadArticles(true);
   }
 
@@ -699,6 +752,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
   async refresh(manual = false) {
     if (manual) {
+      void this.loadTags();
       await this.toast.promise(this.reloadFromApi(), {
         loading: this.t('TIMELINE.SYNCING', 'Syncing your timeline…'),
         success: (n) =>
@@ -716,6 +770,8 @@ export class ReaderComponent implements OnInit, OnDestroy {
     this.page.set(1);
     this.hasMore.set(true);
     this.loading.set(true);
+    this.forgetSavedChanges();
+    const requestId = ++this.requestCounter;
     try {
       const response = await this.feedsService.getArticles({
         view: this.view(),
@@ -726,6 +782,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
         limit: this.limit,
       });
       const data = response.data || [];
+      if (requestId !== this.requestCounter) return response.total ?? data.length;
       this.hydrateUserState(data);
       this.articles.set(data);
       this.lastSyncedAt.set(new Date());
@@ -733,7 +790,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
       if (this.hasMore()) this.page.set(2);
       return response.total ?? data.length;
     } finally {
-      this.loading.set(false);
+      if (requestId === this.requestCounter) this.loading.set(false);
     }
   }
 
@@ -792,8 +849,9 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
   toggleTrending() {
     this.trendingOnly.update((v) => !v);
-    if (this.trendingOnly()) {
+    if (this.trendingOnly() && this.selectedTag()) {
       this.selectedTag.set(null);
+      this.refresh();
     }
   }
 
@@ -820,7 +878,7 @@ export class ReaderComponent implements OnInit, OnDestroy {
   setView(v: ViewFilter) {
     const prev = this.view();
     this.view.set(v);
-    if (prev !== v && (v === 'for_you' || prev === 'for_you' || v === 'saved' || v === 'unread')) {
+    if (prev !== v) {
       this.loadArticles(true);
     }
   }
@@ -835,36 +893,53 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
   markRead(article: ArticleItem) {
     if (this.readIds().has(article.id)) return;
-    this.mutateSet(this.readIds, READ_KEY, article.id, true);
-    void this.feedsService.markRead?.(article.id, true)?.catch(() => {
-      /* keep local state if offline */
-    });
+    this.setRead(article.id, true);
   }
 
   toggleRead(article: ArticleItem) {
-    const next = !this.readIds().has(article.id);
-    this.mutateSet(this.readIds, READ_KEY, article.id, next);
-    void this.feedsService.markRead?.(article.id, next)?.catch(() => {
-      this.mutateSet(this.readIds, READ_KEY, article.id, !next);
-    });
+    this.setRead(article.id, !this.readIds().has(article.id));
+  }
+
+  async markAllRead() {
+    if (this.loading() || this.nothingToMark()) return;
+    // Taken before waiting: the filters stay clickable, and this cannot be undone.
+    const tag = this.selectedTag() || undefined;
+    const requestId = this.requestCounter;
+    // Not the load time: an article fetched later can have an earlier date, and was never listed.
+    const before = Math.max(
+      0,
+      ...this.articles().map((a) => Date.parse(a.publishedAt ?? '') || 0),
+    );
+    this.loading.set(true);
+    try {
+      await this.pendingSaves();
+      await this.feedsService.markAllRead({ tag, before: new Date(before).toISOString() });
+      this.toast.success(this.t('TIMELINE.MARKED_ALL_READ', 'Articles marked as read'), {
+        description: tag,
+      });
+      await this.loadArticles(true);
+    } catch {
+      if (requestId === this.requestCounter) {
+        this.loading.set(false);
+        // Reaching the end of the list while loading was on went unanswered.
+        this.setupObserver();
+      }
+      this.toast.error(this.t('TIMELINE.MARK_ALL_READ_ERROR', 'Could not mark everything as read'), {
+        description: tag,
+      });
+    }
   }
 
   toggleSaved(article: ArticleItem) {
     const next = !this.savedIds().has(article.id);
-    this.mutateSet(this.savedIds, SAVED_KEY, article.id, next);
-    void this.feedsService.toggleSaved?.(article.id, next)?.catch(() => {
-      this.mutateSet(this.savedIds, SAVED_KEY, article.id, !next);
-    });
+    this.setSaved(article.id, next);
     this.toast.info(
       next ? this.t('ARTICLE.SAVED_TOAST', 'Saved') : this.t('ARTICLE.UNSAVED_TOAST', 'Removed from saved'),
       {
         description: article.title,
         action: {
           label: this.t('COMMON.UNDO', 'Undo'),
-          run: () => {
-            this.mutateSet(this.savedIds, SAVED_KEY, article.id, !next);
-            void this.feedsService.toggleSaved?.(article.id, !next)?.catch(() => {});
-          },
+          run: () => this.setSaved(article.id, !next),
         },
         duration: 3500,
       },
@@ -930,44 +1005,133 @@ export class ReaderComponent implements OnInit, OnDestroy {
   }
 
   private hydrateUserState(items: ArticleItem[]) {
-    let readChanged = false;
-    let savedChanged = false;
     const nextRead = new Set(this.readIds());
     const nextSaved = new Set(this.savedIds());
-
-    for (const item of items) {
-      if (item.isRead === true && !nextRead.has(item.id)) {
-        nextRead.add(item.id);
-        readChanged = true;
-      }
-      if (item.isSaved === true && !nextSaved.has(item.id)) {
-        nextSaved.add(item.id);
-        savedChanged = true;
-      }
+    for (const { id, isRead, isSaved } of items) {
+      if (this.changes.get(`read:${id}`)?.value ?? isRead) nextRead.add(id);
+      else nextRead.delete(id);
+      if (this.changes.get(`saved:${id}`)?.value ?? isSaved) nextSaved.add(id);
+      else nextSaved.delete(id);
     }
-
-    if (readChanged) this.readIds.set(nextRead);
-    if (savedChanged) this.savedIds.set(nextSaved);
+    this.readIds.set(nextRead);
+    this.savedIds.set(nextSaved);
   }
 
-  private mutateSet(sig: WritableSignal<Set<string>>, key: string, id: string, add: boolean) {
+  private setRead(id: string, isRead: boolean) {
+    this.trackSave(this.changeFlag('read', id, isRead));
+  }
+
+  private setSaved(id: string, isSaved: boolean) {
+    this.trackSave(this.changeFlag('saved', id, isSaved));
+  }
+
+  private trackSave(save: Promise<void>) {
+    this.saves.add(save);
+    void save.finally(() => this.saves.delete(save));
+  }
+
+  private async pendingSaves() {
+    while (this.saves.size > 0) await Promise.all(this.saves);
+  }
+
+  /**
+   * Sends one request at a time per flag, because two in flight could reach the
+   * server in the wrong order. A click made meanwhile sets the value to send next.
+   */
+  private async changeFlag(flag: 'read' | 'saved', id: string, value: boolean) {
+    const sig = flag === 'read' ? this.readIds : this.savedIds;
+    let stored = sig().has(id);
+    this.mutateSet(sig, id, value);
+
+    const key = `${flag}:${id}`;
+    const ongoing = this.changes.get(key);
+    if (ongoing?.saving) {
+      ongoing.value = value;
+      return;
+    }
+
+    const change = { value, saving: true };
+    this.changes.set(key, change);
+    let sent: boolean;
+    do {
+      sent = change.value;
+      try {
+        if (flag === 'read') await this.feedsService.markRead(id, sent);
+        else await this.feedsService.toggleSaved(id, sent);
+        stored = sent;
+      } catch {
+        /* the flag goes back to what the server has */
+      }
+    } while (change.value !== sent);
+
+    change.value = stored;
+    change.saving = false;
+    this.mutateSet(sig, id, stored);
+    if (this.filtered().length === 0 && this.hasMore() && !this.loading()) {
+      this.loadArticles();
+    }
+  }
+
+  /** A list requested from now on already includes the changes the server stored. */
+  private forgetSavedChanges() {
+    for (const [key, change] of this.changes) {
+      if (!change.saving) this.changes.delete(key);
+    }
+  }
+
+  private mutateSet(sig: WritableSignal<Set<string>>, id: string, add: boolean) {
     const next = new Set(sig());
     if (add) next.add(id);
     else next.delete(id);
     sig.set(next);
+    this.listShrank = true;
+  }
+
+  /**
+   * An article that is read (or unsaved) leaves the unread (or saved) view on the
+   * server and the ones after it move up, so the next page number would skip some.
+   * Go back to the page where the articles still listed here end.
+   */
+  private nextPage(): number {
+    if (!this.listShrank || !this.changesLeaveTheView()) return this.page();
+    this.listShrank = false;
+    return Math.min(this.page(), Math.floor(this.stillListed() / this.limit) + 1);
+  }
+
+  private changesLeaveTheView(): boolean {
+    return this.view() === 'unread' || this.view() === 'saved';
+  }
+
+  private stillListed(): number {
+    const v = this.view();
+    if (v === 'unread') return this.articles().filter((a) => !this.readIds().has(a.id)).length;
+    if (v === 'saved') return this.articles().filter((a) => this.savedIds().has(a.id)).length;
+    return this.articles().length;
+  }
+
+  /** Read and saved flags used to live only in localStorage: hand them to the server once. */
+  private async uploadLocalState(readIds: string[], savedIds: string[]) {
     try {
-      localStorage.setItem(key, JSON.stringify([...next].slice(-LOCAL_CAP)));
+      if (readIds.length || savedIds.length) {
+        await this.feedsService.importArticleStates(readIds, savedIds);
+      }
+      localStorage.removeItem(READ_KEY);
+      localStorage.removeItem(SAVED_KEY);
     } catch {
-      /* ignore quota / private mode */
+      /* the keys stay, so the next load tries again */
     }
   }
 
-  private readSet(key: string): Set<string> {
+  /** null when there is nothing stored; ids the API would reject are dropped. */
+  private readLocalIds(key: string): string[] | null {
     try {
       const raw = localStorage.getItem(key);
-      return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+      if (raw === null) return null;
+      const ids: unknown = JSON.parse(raw);
+      if (!Array.isArray(ids)) return [];
+      return ids.filter((id) => typeof id === 'string' && UUID.test(id)).slice(-IMPORT_MAX);
     } catch {
-      return new Set();
+      return [];
     }
   }
 
@@ -1008,11 +1172,20 @@ export class ReaderComponent implements OnInit, OnDestroy {
       this.articles.set([]);
       this.hasMore.set(true);
       this.error.set(null);
+      this.listShrank = false;
     }
     if (!this.hasMore()) return;
 
     this.loading.set(true);
     const requestId = ++this.requestCounter;
+    if (!reset && this.changesLeaveTheView() && this.saves.size > 0) {
+      // The page is computed from the flags shown here, so the server must have them.
+      await this.pendingSaves();
+      if (requestId !== this.requestCounter) return;
+    }
+    this.page.set(this.nextPage());
+    this.forgetSavedChanges();
+    const listedBefore = this.stillListed();
     try {
       const response = await this.feedsService.getArticles({
         view: this.view(),
@@ -1025,7 +1198,15 @@ export class ReaderComponent implements OnInit, OnDestroy {
       if (requestId !== this.requestCounter) {
         return;
       }
-      const newArticles = response.data || [];
+      // Articles that left the list meanwhile moved the rest up, some of them to
+      // before this page: ask again from where the list ends now.
+      const listedNow = this.stillListed();
+      if (listedNow < listedBefore && (this.page() - 1) * this.limit > listedNow) {
+        await this.loadArticles();
+        return;
+      }
+      const loaded = new Set(this.articles().map((a) => a.id));
+      const newArticles = (response.data || []).filter((a) => !loaded.has(a.id));
       this.hydrateUserState(newArticles);
       if (reset) {
         this.articles.set(newArticles);
@@ -1036,6 +1217,9 @@ export class ReaderComponent implements OnInit, OnDestroy {
 
       this.hasMore.set(response.page < response.totalPages);
       if (this.hasMore()) this.page.update((p) => p + 1);
+      // Too few new rows may leave the anchor in view, and the observer only
+      // fires again when that changes or when it is set up again.
+      if (this.hasMore() && newArticles.length < this.limit) this.setupObserver();
     } catch (err: any) {
       if (requestId !== this.requestCounter) {
         return;

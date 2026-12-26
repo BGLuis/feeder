@@ -36,6 +36,7 @@ import enJson from '../../../../public/i18n/en.json';
       [isRead]="cardRead()"
       (markRead)="onMarkRead($event)"
       (toggleSave)="onToggleSave($event)"
+      (openLink)="openLinkEvents.push($event)"
       (feedbackChange)="feedbackEvents.push($event)"
       (watchDiff)="watchDiffEvents.push($event)"
       (openCluster)="clusterEvents.push($event)"
@@ -129,6 +130,7 @@ class TestHostComponent {
   savedEvents: any[] = [];
   feedbackEvents: any[] = [];
   watchDiffEvents: any[] = [];
+  openLinkEvents: any[] = [];
   clusterEvents: string[] = [];
   alertDismissed = false;
   feedRefreshed = false;
@@ -202,6 +204,18 @@ describe('molecules', () => {
 
     expect(fixture.componentInstance.savedEvents.length).toBe(1);
     expect(fixture.componentInstance.readEvents.length).toBe(1);
+  });
+
+  it('opening an article emits only openLink: markRead is a toggle and would flip a read article to unread', () => {
+    const fixture = TestBed.createComponent(TestHostComponent);
+    fixture.detectChanges();
+
+    const title = fixture.nativeElement.querySelector('app-article-card h2 a') as HTMLElement;
+    title.addEventListener('click', (e) => e.preventDefault());
+    title.click();
+
+    expect(fixture.componentInstance.openLinkEvents.length).toBe(1);
+    expect(fixture.componentInstance.readEvents.length).toBe(0);
   });
 
   it('alert renders title, description, and handles dismiss', () => {

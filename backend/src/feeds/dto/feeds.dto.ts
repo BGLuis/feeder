@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsDate,
   IsEnum,
   IsIn,
   IsInt,
@@ -11,8 +12,10 @@ import {
   IsString,
   IsUUID,
   Max,
+  MaxDate,
   MaxLength,
   Min,
+  MinDate,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -26,6 +29,9 @@ import {
 } from '../entities/custom-feed.entity';
 
 const CONTENT_MAX = 20_000;
+// MySQL answers with an error for a DATETIME outside this range.
+const MYSQL_MIN_DATE = new Date('1000-01-01T00:00:00Z');
+const MYSQL_MAX_DATE = new Date('9999-12-31T23:59:59Z');
 
 export type ArticleViewFilter = 'all' | 'unread' | 'saved' | 'for_you';
 
@@ -329,6 +335,35 @@ export class SetArticleFeedbackDto {
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsEnum(ArticleFeedback)
   feedback: ArticleFeedback | null;
+}
+
+export class MarkArticlesReadDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tag?: string;
+
+  @IsOptional()
+  @IsUUID()
+  sourceId?: string;
+
+  @Type(() => Date)
+  @IsDate()
+  @MinDate(MYSQL_MIN_DATE)
+  @MaxDate(MYSQL_MAX_DATE)
+  before: Date;
+}
+
+export class ImportArticleStatesDto {
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID(undefined, { each: true })
+  readIds: string[];
+
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID(undefined, { each: true })
+  savedIds: string[];
 }
 
 export class CreateCustomFeedDto {

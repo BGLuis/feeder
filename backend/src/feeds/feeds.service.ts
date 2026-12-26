@@ -31,8 +31,10 @@ import { SsrfBlockedError } from '../common/net/ssrf-guard';
 import {
   ApiConfigDto,
   CreateCustomFeedDto,
+  ImportArticleStatesDto,
   ListArticlesQueryDto,
   ListNotificationsQueryDto,
+  MarkArticlesReadDto,
   SubscribeDto,
   TestSourceDto,
   UpdateCustomFeedDto,
@@ -188,23 +190,7 @@ export class FeedsService {
       };
     }
 
-    const perSourceRows = await this.articleRepository
-      .createQueryBuilder('article')
-      .select('source.id', 'sourceId')
-      .addSelect('COUNT(article.id)', 'totalCount')
-      .addSelect(
-        'SUM(CASE WHEN uas.isRead IS NULL OR uas.isRead = false THEN 1 ELSE 0 END)',
-        'unreadCount',
-      )
-      .innerJoin('article.source', 'source')
-      .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
-      .where('source.id IN (:...sourceIds)', { sourceIds })
-      .groupBy('source.id')
-      .getRawMany<{
-        sourceId: string;
-        totalCount: string;
-        unreadCount: string;
-      }>();
+    const countsBySource = await this.countArticlesBySource(userId, sourceIds);
 
     const visibleTimelineSourceIds = new Set(
       subscriptions
@@ -212,13 +198,9 @@ export class FeedsService {
         .map((s) => s.source?.id)
         .filter(Boolean),
     );
-    const countsBySource = new Map<string, { total: number; unread: number }>();
     let unreadCount = 0;
-    for (const row of perSourceRows) {
-      const total = Number(row.totalCount ?? 0);
-      const unread = Number(row.unreadCount ?? 0);
-      countsBySource.set(row.sourceId, { total, unread });
-      if (visibleTimelineSourceIds.has(row.sourceId)) {
+    for (const [sourceId, { unread }] of countsBySource) {
+      if (visibleTimelineSourceIds.has(sourceId)) {
         unreadCount += unread;
       }
     }
@@ -243,7 +225,7 @@ export class FeedsService {
           const stats = countsBySource.get(srcId);
           if (stats) {
             count += stats.total;
-            tagUnread += stats.unread;
+            if (visibleTimelineSourceIds.has(srcId)) tagUnread += stats.unread;
           }
         }
         return { tag, count, unreadCount: tagUnread };
@@ -257,6 +239,79 @@ export class FeedsService {
       tagsCount: perTagCounts.length,
       perTagCounts,
     };
+  }
+
+  async getUnreadCounts(userId: string) {
+    const subscriptions = await this.subscriptionRepository.find({
+      where: { user: { id: userId } },
+      relations: { source: true },
+    });
+    if (subscriptions.length === 0) return [];
+
+    const countsBySource = await this.countArticlesBySource(
+      userId,
+      subscriptions.map((s) => s.source.id),
+    );
+    return subscriptions.map((s) => ({
+      subscriptionId: s.id,
+      sourceId: s.source.id,
+      unreadCount: countsBySource.get(s.source.id)?.unread ?? 0,
+    }));
+  }
+
+  /**
+   * Without a sourceId, feeds hidden from the timeline are left alone: the user
+   * cannot see there what would be marked.
+   */
+  async markArticlesRead(userId: string, dto: MarkArticlesReadDto) {
+    const tag = dto.tag?.trim();
+    const conditions: string[] = [];
+    const params: unknown[] = [userId, userId, dto.before];
+
+    if (dto.sourceId) {
+      conditions.push('AND subscription.sourceId = ?');
+      params.push(dto.sourceId);
+    } else {
+      conditions.push('AND subscription.hideFromTimeline = 0');
+    }
+    if (tag) {
+      conditions.push('AND FIND_IN_SET(?, subscription.tags) > 0');
+      params.push(tag);
+    }
+
+    await this.userArticleStateRepository.query(
+      `INSERT INTO user_article_state (id, userId, articleId, isRead)
+       SELECT UUID(), ?, article.id, 1
+       FROM subscription
+       JOIN article ON article.sourceId = subscription.sourceId
+       LEFT JOIN user_article_state state
+         ON state.articleId = article.id AND state.userId = subscription.userId
+       WHERE subscription.userId = ?
+         AND (state.id IS NULL OR state.isRead = 0)
+         AND (article.publishedAt IS NULL OR article.publishedAt <= ?)
+         ${conditions.join(' ')}
+       ON DUPLICATE KEY UPDATE isRead = 1`,
+      params,
+    );
+    return { success: true };
+  }
+
+  async importArticleStates(userId: string, dto: ImportArticleStatesDto) {
+    // The extra '' matches no article and keeps IN () valid for an empty list.
+    const readIds = ['', ...dto.readIds];
+    const savedIds = ['', ...dto.savedIds];
+    await this.userArticleStateRepository.query(
+      `INSERT INTO user_article_state (id, userId, articleId, isRead, isSaved)
+       SELECT UUID(), ?, article.id, article.id IN (?), article.id IN (?)
+       FROM subscription
+       JOIN article ON article.sourceId = subscription.sourceId
+       WHERE subscription.userId = ? AND article.id IN (?)
+       ON DUPLICATE KEY UPDATE
+         isRead = user_article_state.isRead OR VALUES(isRead),
+         isSaved = user_article_state.isSaved OR VALUES(isSaved)`,
+      [userId, readIds, savedIds, userId, [...readIds, ...savedIds]],
+    );
+    return { success: true };
   }
 
   async setArticleRead(userId: string, articleId: string, isRead: boolean) {
@@ -745,40 +800,24 @@ export class FeedsService {
     articleId: string,
     patch: Partial<Pick<UserArticleState, 'isRead' | 'isSaved' | 'feedback'>>,
   ) {
-    const article = await this.articleRepository.findOne({
-      where: { id: articleId },
+    const follows = await this.subscriptionRepository.existsBy({
+      user: { id: userId },
+      source: { articles: { id: articleId } },
     });
-    if (!article) throw new NotFoundException('Article not found');
+    if (!follows) throw new NotFoundException('Article not found');
 
-    let state = await this.userArticleStateRepository.findOne({
-      where: { user: { id: userId } as any, article: { id: articleId } as any },
-    });
-    if (!state) {
-      state = new UserArticleState();
-      state.user = { id: userId } as any;
-      state.article = { id: articleId } as any;
-      state.isRead = false;
-      state.isSaved = false;
-      state.feedback = null;
-    }
-
-    if (patch.isRead !== undefined) state.isRead = patch.isRead;
-    if (patch.isSaved !== undefined) state.isSaved = patch.isSaved;
-    if (patch.feedback !== undefined) state.feedback = patch.feedback;
-
-    // Retention may delete the article meanwhile: a new state then breaks the
-    // foreign key, and an existing one updates no row and still resolves.
-    const saved = await this.userArticleStateRepository
-      .save(state)
+    const key = { user: { id: userId }, article: { id: articleId } };
+    // Retention may delete the article after the check above.
+    await this.userArticleStateRepository
+      .upsert({ ...key, ...patch }, ['user', 'article'])
       .catch((err: { code?: string }) => {
         if (err.code === 'ER_NO_REFERENCED_ROW_2') {
           throw new NotFoundException('Article not found');
         }
         throw err;
       });
-    if (!(await this.articleRepository.findOne({ where: { id: articleId } }))) {
-      throw new NotFoundException('Article not found');
-    }
+
+    const saved = await this.userArticleStateRepository.findOneByOrFail(key);
     return {
       articleId,
       isRead: saved.isRead,
@@ -786,6 +825,39 @@ export class FeedsService {
       feedback: saved.feedback ?? null,
       updatedAt: saved.updatedAt,
     };
+  }
+
+  private async countArticlesBySource(
+    userId: string,
+    sourceIds: string[],
+  ): Promise<Map<string, { total: number; unread: number }>> {
+    const rows = await this.articleRepository
+      .createQueryBuilder('article')
+      .select('source.id', 'sourceId')
+      .addSelect('COUNT(article.id)', 'totalCount')
+      .addSelect(
+        'SUM(CASE WHEN uas.isRead IS NULL OR uas.isRead = false THEN 1 ELSE 0 END)',
+        'unreadCount',
+      )
+      .innerJoin('article.source', 'source')
+      .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
+      .where('source.id IN (:...sourceIds)', { sourceIds })
+      .groupBy('source.id')
+      .getRawMany<{
+        sourceId: string;
+        totalCount: string;
+        unreadCount: string;
+      }>();
+
+    return new Map(
+      rows.map((row) => [
+        row.sourceId,
+        {
+          total: Number(row.totalCount ?? 0),
+          unread: Number(row.unreadCount ?? 0),
+        },
+      ]),
+    );
   }
 
   private filterSubscriptionsByCustomFeed(

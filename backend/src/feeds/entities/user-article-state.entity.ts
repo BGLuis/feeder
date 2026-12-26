@@ -16,7 +16,7 @@ export enum ArticleFeedback {
 }
 
 @Entity()
-@Index(['user', 'article'])
+@Index(['user', 'article'], { unique: true })
 export class UserArticleState {
   @PrimaryGeneratedColumn('uuid')
   id: string;
