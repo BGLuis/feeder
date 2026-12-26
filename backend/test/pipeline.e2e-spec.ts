@@ -4,7 +4,7 @@ import { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
-import { DataSource } from 'typeorm';
+import { DataSource, QueryRunner } from 'typeorm';
 import { Article } from '../src/feeds/entities/article.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
@@ -362,6 +362,25 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
           'weak-new',
         ]);
       });
+    });
+
+    it('the full-text migration accepts the index a killed boot left behind, and no other failure', async () => {
+      const migration = new AddArticleFullTextIndex1798300400000();
+      const runner = ds.createQueryRunner();
+      try {
+        await expect(migration.up(runner)).resolves.toBeUndefined();
+      } finally {
+        await runner.release();
+      }
+
+      const failure = Object.assign(new Error('disk full'), {
+        code: 'ER_RECORD_FILE_FULL',
+      });
+      await expect(
+        migration.up({
+          query: () => Promise.reject(failure),
+        } as unknown as QueryRunner),
+      ).rejects.toBe(failure);
     });
 
     describe('RSS ingestion', () => {
