@@ -94,6 +94,19 @@ describe('ThemeService', () => {
     expect(service.isDarkMode()).toBe(false);
   });
 
+  it('keeps the theme-color meta tag on the canvas colour of the active theme', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    document.head.append(meta);
+
+    service.setDarkTheme();
+    expect(meta.content).toBe('#09090B');
+    service.setLightTheme();
+    expect(meta.content).toBe('#FAFAFA');
+
+    meta.remove();
+  });
+
   it('persists openInNewTab preference in localStorage', () => {
     expect(service.openInNewTab()).toBe(true);
     service.setOpenInNewTab(false);
