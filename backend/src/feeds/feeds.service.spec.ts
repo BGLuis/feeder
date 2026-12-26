@@ -539,6 +539,7 @@ describe('FeedsService', () => {
       ['a hyphenated term', 'gpt-4', 'gpt'],
       ['an operator that is a syntax error for InnoDB', 'rust *', 'rust'],
       ['a searchable word next to a CJK one', 'openai 東京', 'openai'],
+      ['a word with combining vowel signs', 'सरकार', 'सरकार'],
     ])('uses MATCH for %s', async (_case, search, words) => {
       const [sql, params] = await searchCondition(search);
       expect(sql).toContain('MATCH(article.title, article.content)');

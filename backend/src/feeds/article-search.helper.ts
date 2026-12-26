@@ -35,7 +35,7 @@ const UNSEGMENTED_SCRIPT =
  * as operators even in natural language mode: `*` can be a syntax error.
  */
 export function fullTextWords(search: string): string {
-  const words = search.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  const words = search.match(/[\p{L}\p{M}\p{N}_]+/gu) ?? [];
   return words
     .filter(
       (word) =>
