@@ -1,5 +1,6 @@
 import { Article } from '../feeds/entities/article.entity';
 import { UserArticleState } from '../feeds/entities/user-article-state.entity';
+import { SourceResponse } from '../feeds/source-response.helper';
 
 export type IntelligenceArticle = Article;
 
@@ -27,7 +28,7 @@ export interface StoryClusterResponse {
   topicLabel: string;
   articleCount: number;
   sourceNames: string[];
-  articles: Article[];
+  articles: Array<Omit<Article, 'source'> & { source: SourceResponse }>;
 }
 
 export interface ProcessArticleJobPayload {

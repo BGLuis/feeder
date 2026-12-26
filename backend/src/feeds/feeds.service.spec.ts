@@ -200,6 +200,135 @@ describe('FeedsService', () => {
     });
   });
 
+  describe('what a response reveals about a source', () => {
+    const scraping = {
+      id: 'src-1',
+      url: 'http://site.com',
+      name: 'Site',
+      type: SourceType.SCRAPE,
+      deliveryMode: DeliveryMode.INDIVIDUAL,
+      isPrivate: false,
+      selectors: { script: 'return secretScript()' },
+      apiConfig: { body: 'secretBody' },
+    };
+    const secrets = /authStorageState|apiConfig|secretScript|secretBody/;
+
+    it('findAll returns the health of a source whose last fetch failed', async () => {
+      const lastErrorAt = new Date('2026-01-01T00:00:00Z');
+      const nextFetchAt = new Date('2026-01-03T00:00:00Z');
+      subscriptionRepository.find.mockResolvedValueOnce([
+        {
+          id: 'sub-1',
+          source: {
+            ...scraping,
+            lastFetchAt: null,
+            nextFetchAt,
+            consecutiveMisses: 2,
+            lastError: 'HTTP 503',
+            lastErrorAt,
+          },
+        },
+      ]);
+
+      const [sub] = await service.findAll('user-1');
+
+      expect(sub.source).toMatchObject({
+        lastError: 'HTTP 503',
+        lastErrorAt,
+        nextFetchAt,
+        lastFetchAt: null,
+        consecutiveMisses: 2,
+      });
+    });
+
+    it('findAll hides the settings of a public source, which another user may have written', async () => {
+      subscriptionRepository.find.mockResolvedValueOnce([
+        { id: 'sub-1', authStorageState: 'v1.cipher', source: scraping },
+      ]);
+
+      const [sub] = await service.findAll('user-1');
+
+      expect(JSON.stringify(sub)).not.toMatch(secrets);
+      expect(sub.source).not.toHaveProperty('selectors');
+      expect(sub.source.hasHiddenConfig).toBe(true);
+    });
+
+    // Playwright quotes the selector it could not use.
+    it.each([
+      'page.$$: Unexpected token "" while parsing css selector "div[secret=". Did you mean to CSS.escape it?',
+      "elementHandle.$: SyntaxError: Failed to execute 'querySelectorAll' on 'Document': 'a:secret(1)' is not a valid selector.",
+    ])(
+      'findAll does not quote a hidden selector through lastError: %s',
+      async (lastError) => {
+        const failing = { ...scraping, lastError };
+        subscriptionRepository.find.mockResolvedValueOnce([
+          { id: 'sub-1', source: failing },
+          { id: 'sub-2', source: { ...failing, isPrivate: true } },
+        ]);
+
+        const [shared, own] = await service.findAll('user-1');
+
+        expect(shared.source.lastError).toBeTruthy();
+        expect(shared.source.lastError).not.toContain('secret');
+        expect(own.source.lastError).toBe(lastError);
+      },
+    );
+
+    it('findAll returns the selectors of a private source to its owner, but never its API config or session', async () => {
+      const selectors = { item: 'article' };
+      subscriptionRepository.find.mockResolvedValueOnce([
+        {
+          id: 'sub-1',
+          authStorageState: 'v1.cipher',
+          source: { ...scraping, isPrivate: true, selectors },
+        },
+      ]);
+
+      const [sub] = await service.findAll('user-1');
+
+      expect(sub.source.selectors).toEqual(selectors);
+      expect(sub.source.hasHiddenConfig).toBe(false);
+      expect(JSON.stringify(sub)).not.toMatch(secrets);
+    });
+
+    it('subscribe does not return the settings of the public source it reuses', async () => {
+      sourceRepository.findOne.mockResolvedValueOnce(scraping);
+      subscriptionRepository.findOne.mockResolvedValueOnce(null);
+
+      const res = await service.subscribe('user-2', { url: scraping.url });
+
+      expect(res.source.id).toBe('src-1');
+      expect(JSON.stringify(res)).not.toMatch(secrets);
+    });
+
+    it('subscribe does not return the stored session of a private feed', async () => {
+      subscriptionRepository.findOne.mockResolvedValueOnce(null);
+
+      const res = await service.subscribe('user-1', {
+        url: 'http://private.com',
+        isPrivate: true,
+        authStorageState: JSON.stringify({ cookies: [] }),
+      });
+
+      expect(res).not.toHaveProperty('authStorageState');
+    });
+
+    it('updateSubscription does not return the settings of a public source', async () => {
+      subscriptionRepository.findOne.mockResolvedValueOnce({
+        id: 'sub-1',
+        authStorageState: 'v1.cipher',
+        source: scraping,
+      });
+
+      const res = await service.updateSubscription('user-1', 'sub-1', {
+        customName: 'Renamed',
+      });
+
+      expect(res.customName).toBe('Renamed');
+      expect(JSON.stringify(res)).not.toMatch(secrets);
+    });
+  });
+
   describe('updateSubscription', () => {
     it('throws NotFoundException when subscription is not found', async () => {
       subscriptionRepository.findOne.mockResolvedValueOnce(null);
@@ -279,6 +408,79 @@ describe('FeedsService', () => {
       });
 
       expect(ownSource.url).toBe('http://new.com');
+    });
+
+    describe('public source with settings the user cannot see', () => {
+      const shared = {
+        id: 'src-shared',
+        url: 'http://site.com',
+        name: 'Shared',
+        type: SourceType.SCRAPE,
+        isPrivate: false,
+        selectors: { script: 'return secretScript()' },
+        apiConfig: null,
+        deliveryMode: DeliveryMode.INDIVIDUAL,
+      };
+
+      beforeEach(() => {
+        subscriptionRepository.findOne.mockResolvedValueOnce({
+          id: 'sub-1',
+          source: shared,
+        });
+        subscriptionRepository.count.mockResolvedValue(2);
+      });
+
+      it.each([
+        ['a new delivery mode', { deliveryMode: DeliveryMode.DIGEST }],
+        ['a new url', { url: 'http://attacker.com' }],
+        ['selectors: null', { selectors: null }],
+      ])(
+        'rejects %s: the private copy would reveal or lose them',
+        async (_, data) => {
+          await expect(
+            service.updateSubscription('user-1', 'sub-1', data),
+          ).rejects.toThrow(BadRequestException);
+
+          expect(sourceRepository.save).not.toHaveBeenCalled();
+          expect(subscriptionRepository.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it('rejects selectors for an API source: they would turn it into a scrape', async () => {
+        subscriptionRepository.findOne.mockReset().mockResolvedValueOnce({
+          id: 'sub-1',
+          source: {
+            ...shared,
+            type: SourceType.API,
+            selectors: null,
+            apiConfig: { itemsPath: 'data' },
+          },
+        });
+
+        await expect(
+          service.updateSubscription('user-1', 'sub-1', {
+            deliveryMode: DeliveryMode.DIGEST,
+            selectors: { item: 'article' },
+          }),
+        ).rejects.toThrow(BadRequestException);
+      });
+
+      it('replaces them in a private copy when the user brings their own', async () => {
+        const selectors = { item: 'article' };
+
+        const res = await service.updateSubscription('user-1', 'sub-1', {
+          deliveryMode: DeliveryMode.DIGEST,
+          selectors,
+        });
+
+        expect(res.source).toMatchObject({
+          isPrivate: true,
+          type: SourceType.SCRAPE,
+          deliveryMode: DeliveryMode.DIGEST,
+          selectors,
+        });
+        expect(shared.selectors.script).toBe('return secretScript()');
+      });
     });
   });
 
@@ -476,7 +678,13 @@ describe('FeedsService', () => {
           content: 'body',
           imageUrl: null,
           publishedAt: new Date('2026-01-01T00:00:00Z'),
-          source: { id: 'src-1', name: 'Src' },
+          source: {
+            id: 'src-1',
+            name: 'Src',
+            isPrivate: false,
+            selectors: { script: 'secretScript' },
+            apiConfig: { body: 'secretBody' },
+          },
           userStates: [
             {
               isRead: true,
@@ -513,6 +721,8 @@ describe('FeedsService', () => {
           feedback: ArticleFeedback.RELEVANT,
         }),
       );
+      expect(res.data[0].source).toMatchObject({ id: 'src-1', name: 'Src' });
+      expect(JSON.stringify(res)).not.toMatch(/selectors|apiConfig|secret/);
     });
 
     it('filters whole tag with FIND_IN_SET', async () => {
