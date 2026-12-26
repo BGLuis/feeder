@@ -15,6 +15,8 @@ import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { Public } from './public.decorator';
 import {
+  ChangePasswordDto,
+  DeleteAccountDto,
   LoginDto,
   PasskeyOptionsDto,
   PasskeyRegistrationVerifyDto,
@@ -97,5 +99,32 @@ export class AuthController {
     @Body() body: UpdateProfileDto,
   ) {
     return this.authService.updateProfile(req.user.id, body.name, body.email);
+  }
+
+  @Get('me')
+  async getProfile(@Request() req: { user: { id: string } }) {
+    return this.authService.getProfile(req.user.id);
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Post('password')
+  async changePassword(
+    @Request() req: { user: { id: string } },
+    @Body() body: ChangePasswordDto,
+  ) {
+    return this.authService.changePassword(
+      req.user.id,
+      body.current,
+      body.next,
+    );
+  }
+
+  @Throttle(AUTH_THROTTLE)
+  @Delete('me')
+  async deleteAccount(
+    @Request() req: { user: { id: string } },
+    @Body() body: DeleteAccountDto,
+  ) {
+    return this.authService.deleteAccount(req.user.id, body);
   }
 }

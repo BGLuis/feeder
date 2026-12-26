@@ -73,6 +73,8 @@ services:
       - RP_NAME=${RP_NAME:-Feeder App}
       - RP_ID=${RP_ID:-localhost}
       - ORIGIN=${ORIGIN:-http://localhost}
+      # Deletes older unsaved articles every day; 0 turns it off.
+      - ARTICLE_RETENTION_DAYS=${ARTICLE_RETENTION_DAYS:-90}
     depends_on:
       mysql:
         condition: service_healthy

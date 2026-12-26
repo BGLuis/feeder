@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -39,6 +40,12 @@ import {
 } from './dto/feeds.dto';
 import { runTestSource, TestSourceResult } from './source-preview.helper';
 import { FaviconAsset, fetchSiteFavicon } from './favicon.helper';
+import {
+  hasHiddenConfig,
+  toSourceResponse,
+  toSubscriptionResponse,
+} from './source-response.helper';
+import { DiscoveredFeed, discoverFeeds } from './feed-discovery.helper';
 import { fullTextWords } from './article-search.helper';
 
 @Injectable()
@@ -60,7 +67,11 @@ export class FeedsService {
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
-  async subscribe(userId: string, data: SubscribeDto) {
+  async subscribe(
+    userId: string,
+    data: SubscribeDto,
+    nextFetchDelay?: () => number,
+  ) {
     const resolvedName = data.name?.trim() || this.deriveSourceName(data.url);
     const resolvedType = this.resolveSourceType(data);
     const preparedApiConfig = this.prepareApiConfig(data.apiConfig);
@@ -75,6 +86,11 @@ export class FeedsService {
       });
     }
 
+    // A fetch that finds nothing new counts as a miss and pushes the next one
+    // back for every subscriber, so a bulk import leaves known feeds alone.
+    const needsFetch = !nextFetchDelay || !source?.lastFetchAt;
+    const fetchDelayMs = needsFetch ? nextFetchDelay?.() : undefined;
+
     if (!source) {
       source = new Source();
       source.url = data.url;
@@ -84,6 +100,11 @@ export class FeedsService {
       source.deliveryMode = data.deliveryMode ?? DeliveryMode.INDIVIDUAL;
       source.selectors = data.selectors ?? null;
       source.apiConfig = preparedApiConfig;
+      if (fetchDelayMs !== undefined) {
+        // The scheduler takes sources without a date first: a bulk import would
+        // fill its batches for hours and hold back the feeds of everyone else.
+        source.nextFetchAt = new Date(Date.now() + fetchDelayMs);
+      }
       await this.sourceRepository.save(source);
     }
 
@@ -124,16 +145,19 @@ export class FeedsService {
       throw err;
     }
 
-    await this.enqueueFetch(source, encryptedState);
+    if (needsFetch) {
+      await this.enqueueFetch(source, encryptedState, fetchDelayMs);
+    }
 
-    return saved;
+    return toSubscriptionResponse(saved);
   }
 
   async findAll(userId: string) {
-    return this.subscriptionRepository.find({
+    const subscriptions = await this.subscriptionRepository.find({
       where: { user: { id: userId } },
       relations: { source: true },
     });
+    return subscriptions.map(toSubscriptionResponse);
   }
 
   async getStats(userId: string) {
@@ -453,6 +477,23 @@ export class FeedsService {
     }
   }
 
+  async discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    const allowedHosts =
+      this.configService?.get<string>('SSRF_ALLOWED_HOSTS', '') ??
+      process.env.SSRF_ALLOWED_HOSTS ??
+      '';
+    try {
+      return await discoverFeeds(url, allowedHosts);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new BadRequestException(err.message);
+      }
+      throw new BadGatewayException(
+        `Could not read the page: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async updateSubscription(
     userId: string,
     subscriptionId: string,
@@ -479,6 +520,18 @@ export class FeedsService {
       data.apiConfig !== undefined;
 
     if (sourceChanged) {
+      // The copy-on-write below would hand these settings to the user as their
+      // own private source, so they are never carried over.
+      if (
+        hasHiddenConfig(sub.source) &&
+        ((sub.source.selectors && !data.selectors) ||
+          (sub.source.apiConfig && !data.apiConfig))
+      ) {
+        throw new BadRequestException(
+          'This shared source has extraction settings you cannot see. To change its URL or delivery mode, subscribe again as private with your own settings.',
+        );
+      }
+
       const nextUrl = data.url ?? sub.source.url;
       const nextSelectors =
         data.selectors === undefined ? sub.source.selectors : data.selectors;
@@ -511,7 +564,15 @@ export class FeedsService {
         sub.source.apiConfig = nextApiConfig;
         sub.source.deliveryMode = nextDeliveryMode;
         sub.source.type = nextType;
+        sub.source.etag = null;
+        sub.source.lastModified = null;
         await this.sourceRepository.save(sub.source);
+        // save() skips a column that was already NULL when it read the row, so
+        // it would keep what a job in flight for the old URL stored since then.
+        await this.sourceRepository.update(sub.source.id, {
+          etag: null,
+          lastModified: null,
+        });
       } else {
         const clone = new Source();
         clone.url = nextUrl;
@@ -526,7 +587,7 @@ export class FeedsService {
       }
     }
 
-    return this.subscriptionRepository.save(sub);
+    return toSubscriptionResponse(await this.subscriptionRepository.save(sub));
   }
 
   async refreshSubscription(userId: string, subscriptionId: string) {
@@ -705,7 +766,19 @@ export class FeedsService {
     if (patch.isSaved !== undefined) state.isSaved = patch.isSaved;
     if (patch.feedback !== undefined) state.feedback = patch.feedback;
 
-    const saved = await this.userArticleStateRepository.save(state);
+    // Retention may delete the article meanwhile: a new state then breaks the
+    // foreign key, and an existing one updates no row and still resolves.
+    const saved = await this.userArticleStateRepository
+      .save(state)
+      .catch((err: { code?: string }) => {
+        if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+          throw new NotFoundException('Article not found');
+        }
+        throw err;
+      });
+    if (!(await this.articleRepository.findOne({ where: { id: articleId } }))) {
+      throw new NotFoundException('Article not found');
+    }
     return {
       articleId,
       isRead: saved.isRead,
@@ -882,7 +955,7 @@ export class FeedsService {
     const state = article.userStates?.[0];
     return {
       id: article.id,
-      source: article.source,
+      source: toSourceResponse(article.source),
       kind: article.kind,
       title: article.title,
       url: article.url,
@@ -952,11 +1025,16 @@ export class FeedsService {
    * already-encrypted; the processor decrypts it. No deterministic jobId here —
    * the user asked for an immediate run. The cron scheduler dedupes separately.
    */
-  private async enqueueFetch(source: Source, authStorageState?: string) {
-    await this.scraperQueue.add('fetch', {
-      url: source.url,
-      sourceId: source.id,
-      authStorageState,
-    });
+  private async enqueueFetch(
+    source: Source,
+    authStorageState?: string,
+    delayMs?: number,
+  ) {
+    const data = { url: source.url, sourceId: source.id, authStorageState };
+    if (delayMs === undefined) {
+      await this.scraperQueue.add('fetch', data);
+    } else {
+      await this.scraperQueue.add('fetch', data, { delay: delayMs });
+    }
   }
 }
