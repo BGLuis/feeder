@@ -35,7 +35,6 @@
     "SEARCH": "Pesquisar...",
     "REFRESH": "Atualizar",
     "SYNC_NOW": "Sincronizar agora",
-    "HEALTHY": "Saudável",
     "ERROR": "Erro",
     "RETRY": "Tentar novamente",
     "ERROR_LOADING_FEEDS": "Erro ao carregar fontes",
@@ -173,7 +172,10 @@
     "SYNCED_AGO": "Sincronizado {{time}}",
     "FETCH_FAILED": "Falha na coleta",
     "NEXT_FETCH": "Próxima busca",
-    "CONSECUTIVE_MISSES": "{{count}} falhas consecutivas"
+    "WAITING": "Na fila",
+    "NEXT_RETRY": "Próxima tentativa",
+    "FAILED_AT": "Falhou {{time}}",
+    "HIDDEN_CONFIG_HINT": "Esta fonte é compartilhada, por isso suas configurações de extração ficam ocultas. Para mudar a URL ou o modo de entrega, adicione a fonte de novo como privada, com suas próprias configurações."
   },
   "DASHBOARD": {
     "TITLE": "Visão Geral",

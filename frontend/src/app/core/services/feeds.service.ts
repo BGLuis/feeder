@@ -53,12 +53,13 @@ export interface FeedSubscription {
     selectors?: Record<string, unknown> | null;
     type?: SourceType | string;
     deliveryMode?: DeliveryMode;
-    apiConfig?: ApiConfig | null;
+    isPrivate?: boolean;
+    hasHiddenConfig?: boolean;
     lastFetchAt?: string | null;
     nextFetchAt?: string | null;
     consecutiveMisses?: number;
     lastError?: string | null;
-    lastSnapshotHash?: string | null;
+    lastErrorAt?: string | null;
   };
 }
 
