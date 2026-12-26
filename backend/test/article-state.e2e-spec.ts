@@ -177,6 +177,31 @@ describe('Article read/saved state against MySQL (e2e)', () => {
       ]);
     });
 
+    it.each([false, true])(
+      'covers the whole list when "before" is its newest date, as the reader sends it (clustered: %s)',
+      async (clustered) => {
+        await ds.getRepository(Article).update('tech-new', {
+          publishedAt: new Date('2026-01-04T10:00:00.700Z'),
+          clusterId: 'c1',
+        });
+        await ds.getRepository(Article).update('news-new', { clusterId: 'c1' });
+        await ds.query(
+          "UPDATE article SET publishedAt = NULL WHERE id = 'news-old'",
+        );
+        const { data } = JSON.parse(
+          JSON.stringify(await service.getArticles(me, { clustered })),
+        ) as { data: { publishedAt: string | null }[] };
+        const newest = Math.max(
+          0,
+          ...data.map((a) => Date.parse(a.publishedAt ?? '') || 0),
+        );
+
+        await service.markArticlesRead(me, { before: new Date(newest) });
+
+        expect((await service.getStats(me)).unreadCount).toBe(0);
+      },
+    );
+
     it('is limited to the tag or to the source', async () => {
       await service.markArticlesRead(me, { before, tag: 'tech' });
       expect(await idsWith('isRead')).toEqual(['tech-old']);

@@ -609,12 +609,8 @@ export class ReaderComponent implements OnInit, OnDestroy {
       !this.trendingOnly(),
   );
 
-  /** Without a loaded list there is no date up to which the user could have seen the articles. */
-  nothingToMark = computed(
-    () =>
-      this.unreadCount() === 0 ||
-      (this.articles().length === 0 && (!this.lastSyncedAt() || this.error() !== null)),
-  );
+  /** Without listed articles there is no date up to which the user could have seen them. */
+  nothingToMark = computed(() => this.unreadCount() === 0 || this.articles().length === 0);
 
   headerSubtitle = computed(() => {
     const base =
@@ -905,9 +901,9 @@ export class ReaderComponent implements OnInit, OnDestroy {
     // Taken before waiting: the filters stay clickable, and this cannot be undone.
     const tag = this.selectedTag() || undefined;
     const requestId = this.requestCounter;
-    // The browser clock may run behind the server: never leave out a listed article.
+    // Not the load time: an article fetched later can have an earlier date, and was never listed.
     const before = Math.max(
-      this.lastSyncedAt()?.getTime() ?? 0,
+      0,
       ...this.articles().map((a) => Date.parse(a.publishedAt ?? '') || 0),
     );
     this.loading.set(true);

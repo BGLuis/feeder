@@ -569,6 +569,41 @@ describe('ReaderComponent', () => {
       expect(feedsServiceSpy.getArticles).toHaveBeenCalledTimes(1);
     });
 
+    it('marks up to the newest listed article, so what arrived after the list was loaded stays unread', async () => {
+      const listOf = (...dates: (string | null)[]) => ({
+        data: dates.map((publishedAt, i) => ({ id: `art-${i}`, title: 'A', publishedAt })),
+        total: dates.length,
+        page: 1,
+        totalPages: 1,
+      });
+      const newest = '2026-01-03T10:00:00.000Z';
+      feedsServiceSpy.getArticles.mockResolvedValue(listOf(null, '2026-01-01T10:00:00.000Z', newest));
+      await settle();
+
+      await component.markAllRead();
+      expect(feedsServiceSpy.markAllRead).toHaveBeenLastCalledWith({ tag: undefined, before: newest });
+
+      // The server marks undated articles whatever the date is.
+      feedsServiceSpy.getArticles.mockResolvedValue(listOf(null));
+      await component.loadArticles(true);
+      await component.markAllRead();
+      expect(feedsServiceSpy.markAllRead).toHaveBeenLastCalledWith({
+        tag: undefined,
+        before: '1970-01-01T00:00:00.000Z',
+      });
+    });
+
+    it('is disabled when the list is empty, and the header still tells what is unread elsewhere', async () => {
+      feedsServiceSpy.stats.set({ unreadCount: 3, perTagCounts: [] });
+      feedsServiceSpy.getArticles.mockResolvedValue({ data: [], total: 0, page: 1, totalPages: 0 });
+      await settle();
+
+      expect(button()!.querySelector('button')!.disabled).toBe(true);
+      await component.markAllRead();
+      expect(feedsServiceSpy.markAllRead).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.textContent).toContain('3 unread');
+    });
+
     it('is not offered when the list is narrowed by something the server would not apply', async () => {
       await settle();
       expect(button()).toBeTruthy();
