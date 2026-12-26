@@ -7,6 +7,7 @@ import {
   LucideExternalLink,
 } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { SelectableCardDirective } from './selectable-card.directive';
 import { BadgeComponent } from '../atoms/badge.component';
 import { ArticleItem, BatchItem } from '../../core/services/feeds.service';
 import { API_BASE_URL } from '../../core/api.token';
@@ -16,6 +17,7 @@ import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
   selector: 'app-digest-batch-card',
   standalone: true,
   host: { class: 'block' },
+  hostDirectives: [{ directive: SelectableCardDirective, inputs: ['article', 'selected'] }],
   imports: [
     CommonModule,
     TranslatePipe,
