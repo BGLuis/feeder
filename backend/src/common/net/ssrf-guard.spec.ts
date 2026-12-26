@@ -37,6 +37,15 @@ describe('ssrf-guard', () => {
       expect(isSyntacticallySafeUrl('http://169.254.169.254/')).toBe(false);
       expect(isSyntacticallySafeUrl('https://example.com/feed.xml')).toBe(true);
     });
+
+    it('rejects a very long host before the slow conversion to ASCII', () => {
+      const host = Array.from({ length: 150_000 }, (_, i) =>
+        String.fromCharCode(0x4e00 + (i % 20_000)),
+      ).join('');
+      const start = performance.now();
+      expect(isSyntacticallySafeUrl(`https://${host}.example/`)).toBe(false);
+      expect(performance.now() - start).toBeLessThan(200);
+    });
   });
 
   describe('SafeUrlConstraint', () => {

@@ -6,6 +6,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
+import { isUrlTooLong } from './url-length';
 
 /**
  * SSRF protection for user-supplied URLs (feed sources and outbound webhooks).
@@ -103,6 +104,7 @@ function parseAllowedHosts(csv: string | undefined): Set<string> {
 
 /** Synchronous shape check used both by the DTO constraint and by the runtime guard. */
 export function isSyntacticallySafeUrl(raw: string): boolean {
+  if (isUrlTooLong(raw)) return false;
   let url: URL;
   try {
     url = new URL(raw);

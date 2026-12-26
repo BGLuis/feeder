@@ -212,6 +212,13 @@ export interface NotificationsResponse {
   total: number;
 }
 
+export interface OpmlImportResult {
+  imported: number;
+  alreadySubscribed: number;
+  remaining: number;
+  rejected: Array<{ url: string; reason: string }>;
+}
+
 @Injectable({ providedIn: 'root' })
 export class FeedsService {
   private http = inject(HttpClient);
@@ -379,6 +386,21 @@ export class FeedsService {
       this.unreadNotificationsCount.set(0);
       return res;
     });
+  }
+
+  exportOpml(): Promise<{ file: Blob; omitted: number }> {
+    return firstValueFrom(
+      this.http.get(`${this.apiUrl}/opml`, { responseType: 'blob', observe: 'response' }),
+    ).then((res) => ({
+      file: res.body!,
+      omitted: Number(res.headers.get('X-Feeds-Omitted') ?? 0),
+    }));
+  }
+
+  importOpml(file: File): Promise<OpmlImportResult> {
+    const form = new FormData();
+    form.append('file', file);
+    return firstValueFrom(this.http.post<OpmlImportResult>(`${this.apiUrl}/opml`, form));
   }
 
   private buildArticlesParams(query: ArticlesQuery): URLSearchParams {
