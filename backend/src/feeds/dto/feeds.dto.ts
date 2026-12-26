@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsDate,
   IsEnum,
   IsIn,
   IsInt,
@@ -323,6 +324,33 @@ export class SetArticleFeedbackDto {
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @IsEnum(ArticleFeedback)
   feedback: ArticleFeedback | null;
+}
+
+export class MarkArticlesReadDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tag?: string;
+
+  @IsOptional()
+  @IsUUID()
+  sourceId?: string;
+
+  @Type(() => Date)
+  @IsDate()
+  before: Date;
+}
+
+export class ImportArticleStatesDto {
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID(undefined, { each: true })
+  readIds: string[];
+
+  @IsArray()
+  @ArrayMaxSize(1000)
+  @IsUUID(undefined, { each: true })
+  savedIds: string[];
 }
 
 export class CreateCustomFeedDto {

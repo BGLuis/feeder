@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -24,6 +25,9 @@ describe('FeedsController', () => {
         tagsCount: 1,
         perTagCounts: [{ tag: 'tech', count: 5, unreadCount: 3 }],
       }),
+      getUnreadCounts: jest.fn().mockResolvedValue([]),
+      markArticlesRead: jest.fn().mockResolvedValue({ success: true }),
+      importArticleStates: jest.fn().mockResolvedValue({ success: true }),
       getArticles: jest.fn().mockResolvedValue({ data: [], total: 0 }),
       setArticleRead: jest.fn().mockResolvedValue({ isRead: true }),
       setArticleSaved: jest.fn().mockResolvedValue({ isSaved: true }),
@@ -189,6 +193,44 @@ describe('FeedsController', () => {
       .post(`/feeds/notifications/${validUuid}/read`)
       .expect(201);
     expect(service.markNotificationRead).toHaveBeenCalledWith('u1', validUuid);
+  });
+
+  it('GET unread-counts returns the counts of the caller', async () => {
+    await request(app.getHttpServer()).get('/feeds/unread-counts').expect(200);
+    expect(service.getUnreadCounts).toHaveBeenCalledWith('u1');
+  });
+
+  it('POST articles/mark-read requires a valid "before" and passes it as a Date', async () => {
+    const post = (body: object) =>
+      request(app.getHttpServer()).post('/feeds/articles/mark-read').send(body);
+
+    await post({}).expect(400);
+    await post({ before: 'yesterday' }).expect(400);
+    await post({ before: '2026-01-01', sourceId: 'nope' }).expect(400);
+    expect(service.markArticlesRead).not.toHaveBeenCalled();
+
+    await post({ before: '2026-01-02T03:04:05Z', tag: 'tech' }).expect(201);
+    expect(service.markArticlesRead).toHaveBeenCalledWith('u1', {
+      before: new Date('2026-01-02T03:04:05Z'),
+      tag: 'tech',
+    });
+  });
+
+  it('POST articles/state/import accepts 1000 ids per list within the body limit, and no more', async () => {
+    const ids = Array.from({ length: 1001 }, () => randomUUID());
+    const post = (body: object) =>
+      request(app.getHttpServer())
+        .post('/feeds/articles/state/import')
+        .send(body);
+
+    await post({ readIds: ids, savedIds: [] }).expect(400);
+    await post({ readIds: ['not-a-uuid'], savedIds: [] }).expect(400);
+    await post({ readIds: [] }).expect(400);
+    expect(service.importArticleStates).not.toHaveBeenCalled();
+
+    const body = { readIds: ids.slice(1), savedIds: ids.slice(1) };
+    await post(body).expect(201);
+    expect(service.importArticleStates).toHaveBeenCalledWith('u1', body);
   });
 
   it('delegates subscribe without name and with SelectorsDto aliases (url/imageUrl/date/author)', async () => {

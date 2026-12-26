@@ -40,21 +40,18 @@ describe('FeedsService', () => {
       findOne: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       count: jest.fn(),
+      existsBy: jest.fn().mockResolvedValue(true),
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
       createQueryBuilder: jest.fn(),
     };
     articleRepository = {
-      findOne: jest.fn(),
       createQueryBuilder: jest.fn(),
     };
     userArticleStateRepository = {
-      findOne: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
-      save: jest
-        .fn()
-        .mockImplementation((s) =>
-          Promise.resolve({ updatedAt: new Date(), ...s }),
-        ),
+      upsert: jest.fn().mockResolvedValue(undefined),
+      findOneByOrFail: jest.fn(),
+      query: jest.fn().mockResolvedValue(undefined),
       createQueryBuilder: jest.fn(),
     };
     customFeedRepository = {
@@ -408,43 +405,87 @@ describe('FeedsService', () => {
     });
   });
 
-  describe('article state sync (read / save / feedback)', () => {
-    it('throws NotFoundException if article does not exist', async () => {
-      articleRepository.findOne.mockResolvedValueOnce(null);
-      await expect(
-        service.setArticleRead('user-1', 'missing', true),
-      ).rejects.toThrow(NotFoundException);
+  describe('getUnreadCounts', () => {
+    it('returns one row per subscription, zero when the source has no articles', async () => {
+      subscriptionRepository.find.mockResolvedValueOnce([
+        { id: 'sub-1', source: { id: 'src-1' } },
+        { id: 'sub-2', source: { id: 'src-2' } },
+      ]);
+      const artQb: any = {
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        innerJoin: jest.fn().mockReturnThis(),
+        leftJoin: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        groupBy: jest.fn().mockReturnThis(),
+        getRawMany: jest
+          .fn()
+          .mockResolvedValue([
+            { sourceId: 'src-1', totalCount: '10', unreadCount: '6' },
+          ]),
+      };
+      articleRepository.createQueryBuilder.mockReturnValue(artQb);
+
+      await expect(service.getUnreadCounts('user-1')).resolves.toEqual([
+        { subscriptionId: 'sub-1', sourceId: 'src-1', unreadCount: 6 },
+        { subscriptionId: 'sub-2', sourceId: 'src-2', unreadCount: 0 },
+      ]);
     });
 
-    it('creates state row when missing and updates isRead / isSaved / feedback', async () => {
-      articleRepository.findOne.mockResolvedValue({ id: 'art-1' });
-      userArticleStateRepository.findOne.mockResolvedValueOnce(null);
+    it('returns an empty list for a user without subscriptions', async () => {
+      await expect(service.getUnreadCounts('user-1')).resolves.toEqual([]);
+      expect(articleRepository.createQueryBuilder).not.toHaveBeenCalled();
+    });
+  });
 
-      const readRes = await service.setArticleRead('user-1', 'art-1', true);
-      expect(readRes.isRead).toBe(true);
-      expect(readRes.isSaved).toBe(false);
+  describe('article state sync (read / save / feedback)', () => {
+    it('answers 404 and writes nothing when the user does not follow the source of the article', async () => {
+      subscriptionRepository.existsBy.mockResolvedValue(false);
 
-      userArticleStateRepository.findOne.mockResolvedValueOnce({
-        id: 'uas-1',
-        isRead: true,
-        isSaved: false,
-        feedback: null,
+      await expect(
+        service.setArticleRead('user-1', 'art-1', true),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.setArticleSaved('user-1', 'art-1', true),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.setArticleFeedback('user-1', 'art-1', ArticleFeedback.RELEVANT),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(subscriptionRepository.existsBy).toHaveBeenCalledWith({
+        user: { id: 'user-1' },
+        source: { articles: { id: 'art-1' } },
       });
-      const saveRes = await service.setArticleSaved('user-1', 'art-1', true);
-      expect(saveRes.isSaved).toBe(true);
+      expect(userArticleStateRepository.upsert).not.toHaveBeenCalled();
+    });
 
-      userArticleStateRepository.findOne.mockResolvedValueOnce({
-        id: 'uas-1',
+    it('upserts only the changed flag, so concurrent changes to the others survive', async () => {
+      const key = { user: { id: 'user-1' }, article: { id: 'art-1' } };
+      userArticleStateRepository.findOneByOrFail.mockResolvedValue({
         isRead: true,
         isSaved: true,
         feedback: null,
       });
-      const fbRes = await service.setArticleFeedback(
-        'user-1',
-        'art-1',
-        ArticleFeedback.RELEVANT,
+
+      const res = await service.setArticleRead('user-1', 'art-1', true);
+      expect(res).toEqual(
+        expect.objectContaining({
+          articleId: 'art-1',
+          isRead: true,
+          isSaved: true,
+          feedback: null,
+        }),
       );
-      expect(fbRes.feedback).toBe(ArticleFeedback.RELEVANT);
+      expect(userArticleStateRepository.upsert).toHaveBeenLastCalledWith(
+        { ...key, isRead: true },
+        ['user', 'article'],
+      );
+
+      await service.setArticleFeedback('user-1', 'art-1', null);
+      expect(userArticleStateRepository.upsert).toHaveBeenLastCalledWith(
+        { ...key, feedback: null },
+        ['user', 'article'],
+      );
     });
   });
 
