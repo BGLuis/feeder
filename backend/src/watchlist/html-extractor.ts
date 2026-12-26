@@ -3,7 +3,14 @@ interface HtmlNode {
   attrs: Record<string, string>;
   children: HtmlNode[];
   textParts: string[];
+  classes?: Set<string>;
 }
+
+// The limit browsers apply. Hostile pages nest without end, and the cost of
+// walking and matching grows with the depth.
+const MAX_TREE_DEPTH = 512;
+// A selector that matches nested elements repeats their text once per level.
+const MAX_TEXT_CHARS = 5 * 1024 * 1024;
 
 const VOID_TAGS = new Set([
   'area',
@@ -91,13 +98,42 @@ function parseAttributes(attrSource: string): Record<string, string> {
   return attrs;
 }
 
+/** Past the last closing marker each opening one would scan to the end. */
+function removeComments(html: string): string {
+  const end = html.lastIndexOf('-->') + 3;
+  if (end < 3) return html;
+  return html.slice(0, end).replace(/<!--[\s\S]*?-->/g, '') + html.slice(end);
+}
+
+function removeSkippedElements(html: string): string {
+  const openTag = /<(script|style|noscript|svg|template)\b[^>]*>/gi;
+  const lastTagEnd = html.lastIndexOf('>') + 1;
+  const neverClosed = new Set<string>();
+  const kept: string[] = [];
+  let from = 0;
+  let match: RegExpExecArray | null;
+  while (
+    openTag.lastIndex < lastTagEnd &&
+    (match = openTag.exec(html)) !== null
+  ) {
+    const tag = match[1].toLowerCase();
+    if (neverClosed.has(tag)) continue;
+    const closeTag = new RegExp(`</${tag}>`, 'gi');
+    closeTag.lastIndex = openTag.lastIndex;
+    if (!closeTag.test(html)) {
+      neverClosed.add(tag);
+      continue;
+    }
+    kept.push(html.slice(from, match.index));
+    from = openTag.lastIndex = closeTag.lastIndex;
+  }
+  kept.push(html.slice(from));
+  return kept.join('');
+}
+
 function parseHtmlTree(html: string): HtmlNode {
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(
-      /<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi,
-      '',
-    );
+  const cleaned = removeSkippedElements(removeComments(html));
+  const lastTagEnd = cleaned.lastIndexOf('>') + 1;
 
   const root: HtmlNode = {
     tag: '#root',
@@ -106,11 +142,15 @@ function parseHtmlTree(html: string): HtmlNode {
     textParts: [],
   };
   const stack: HtmlNode[] = [root];
+  const openCount = new Map<string, number>();
 
   const tokenRegex = /<(\/?)([a-zA-Z0-9:-]+)([^>]*)>|([^<]+)/g;
   let match: RegExpExecArray | null;
 
-  while ((match = tokenRegex.exec(cleaned)) !== null) {
+  while (
+    tokenRegex.lastIndex < lastTagEnd &&
+    (match = tokenRegex.exec(cleaned)) !== null
+  ) {
     const [, isClose, rawTag, rawAttrs, text] = match;
     if (text !== undefined) {
       stack[stack.length - 1].textParts.push(decodeHtmlEntities(text));
@@ -119,11 +159,11 @@ function parseHtmlTree(html: string): HtmlNode {
 
     const tag = rawTag.toLowerCase();
     if (isClose) {
-      for (let i = stack.length - 1; i > 0; i--) {
-        if (stack[i].tag === tag) {
-          stack.length = i;
-          break;
-        }
+      let closed = !openCount.get(tag);
+      while (!closed) {
+        const node = stack.pop()!;
+        openCount.set(node.tag, openCount.get(node.tag)! - 1);
+        closed = node.tag === tag;
       }
       continue;
     }
@@ -137,15 +177,23 @@ function parseHtmlTree(html: string): HtmlNode {
       children: [],
       textParts: [],
     };
-    stack[stack.length - 1].children.push(node);
+    const parent = stack[Math.min(stack.length, MAX_TREE_DEPTH) - 1];
+    parent.children.push(node);
 
     if (BLOCK_TAGS.has(tag)) {
-      stack[stack.length - 1].textParts.push('\n');
+      parent.textParts.push('\n');
     }
 
     if (!selfClosing) {
       stack.push(node);
+      openCount.set(tag, (openCount.get(tag) ?? 0) + 1);
     }
+  }
+  if (tokenRegex.lastIndex < cleaned.length) {
+    const rest = cleaned.slice(tokenRegex.lastIndex);
+    stack[stack.length - 1].textParts.push(
+      decodeHtmlEntities(rest.replace(/</g, '')),
+    );
   }
 
   return root;
@@ -202,11 +250,11 @@ function matchesSimple(node: HtmlNode, sel: SimpleSelectorPart): boolean {
   if (sel.tag && node.tag !== sel.tag) return false;
   if (sel.id && node.attrs.id !== sel.id) return false;
   if (sel.classes.length > 0) {
-    const classSet = new Set(
+    node.classes ??= new Set(
       (node.attrs.class ?? '').split(/\s+/).filter(Boolean),
     );
     for (const cls of sel.classes) {
-      if (!classSet.has(cls)) return false;
+      if (!node.classes.has(cls)) return false;
     }
   }
   for (const attr of sel.attrs) {
@@ -254,78 +302,54 @@ function querySelectorAll(root: HtmlNode, selector: string): HtmlNode[] {
     .map(parseSelectorChain)
     .filter((c) => c.length > 0);
 
-  const matched = new Set<HtmlNode>();
+  const matched: HtmlNode[] = [];
+  const steps = chains.flatMap((chain) =>
+    chain.map((step, index) => ({
+      ...step,
+      isFirst: index === 0,
+      isLast: index === chain.length - 1,
+    })),
+  );
 
-  function matchesChain(
-    ancestors: HtmlNode[],
-    node: HtmlNode,
-    chain: SelectorStep[],
-  ): boolean {
-    if (!matchesSimple(node, chain[chain.length - 1].simple)) return false;
-    if (chain.length === 1) return true;
-
-    let stepIdx = chain.length - 2;
-    let cursorPos = ancestors.length - 1;
-    let neededCombinator = chain[chain.length - 1].combinator;
-
-    while (stepIdx >= 0) {
-      const targetStep = chain[stepIdx];
-      if (neededCombinator === '>') {
-        if (
-          cursorPos < 0 ||
-          !matchesSimple(ancestors[cursorPos], targetStep.simple)
-        ) {
-          return false;
-        }
-        neededCombinator = targetStep.combinator;
-        cursorPos--;
-        stepIdx--;
-      } else {
-        let found = false;
-        while (cursorPos >= 0) {
-          if (matchesSimple(ancestors[cursorPos], targetStep.simple)) {
-            found = true;
-            neededCombinator = targetStep.combinator;
-            cursorPos--;
-            stepIdx--;
-            break;
-          }
-          cursorPos--;
-        }
-        if (!found) return false;
-      }
-    }
-    return true;
-  }
-
-  function walk(node: HtmlNode, ancestors: HtmlNode[]) {
-    for (const chain of chains) {
-      if (matchesChain(ancestors, node, chain)) {
-        matched.add(node);
-        break;
-      }
-    }
-    const nextAncestors =
-      node.tag === '#root' ? ancestors : [...ancestors, node];
+  // Each step asks whether the one before it matched the parent or any
+  // ancestor, so the cost of a node does not grow with its depth.
+  function walk(node: HtmlNode, onParent: boolean[], onAncestors: boolean[]) {
+    const onNode = steps.map(
+      ({ combinator, simple, isFirst }, i) =>
+        (isFirst || (combinator === '>' ? onParent : onAncestors)[i - 1]) &&
+        matchesSimple(node, simple),
+    );
+    if (steps.some(({ isLast }, i) => isLast && onNode[i])) matched.push(node);
+    if (node.children.length === 0) return;
+    const onPath = onAncestors.map((hit, i) => hit || onNode[i]);
     for (const child of node.children) {
-      walk(child, nextAncestors);
+      walk(child, onNode, onPath);
     }
   }
 
-  walk(root, []);
-  return [...matched];
+  const none = steps.map(() => false);
+  walk(root, none, none);
+  return matched;
 }
 
-function collectText(node: HtmlNode): string {
+function collectText(nodes: HtmlNode[]): string {
   const out: string[] = [];
-  if (BLOCK_TAGS.has(node.tag)) out.push('\n');
-  for (const part of node.textParts) {
-    out.push(part);
-  }
-  for (const child of node.children) {
-    out.push(collectText(child));
-  }
-  if (BLOCK_TAGS.has(node.tag)) out.push('\n');
+  let length = 0;
+  const push = (text: string) => {
+    out.push(text);
+    length += text.length;
+  };
+  const visit = (node: HtmlNode) => {
+    if (length > MAX_TEXT_CHARS) return;
+    if (BLOCK_TAGS.has(node.tag)) push('\n');
+    node.textParts.forEach(push);
+    node.children.forEach(visit);
+    if (BLOCK_TAGS.has(node.tag)) push('\n');
+  };
+  nodes.forEach((node, index) => {
+    if (index > 0) push('\n');
+    visit(node);
+  });
   return out.join('');
 }
 
@@ -346,7 +370,7 @@ export function extractTextFromHtml(
   const tree = parseHtmlTree(html);
   const selector = cssSelector?.trim();
   if (!selector) {
-    return normalizeExtractedText(collectText(tree));
+    return normalizeExtractedText(collectText([tree]));
   }
 
   // Support optional @attr suffix just like ScraperProcessor selectors
@@ -362,5 +386,5 @@ export function extractTextFromHtml(
       matches.map((n) => n.attrs[attrName] ?? '').join('\n'),
     );
   }
-  return normalizeExtractedText(matches.map(collectText).join('\n'));
+  return normalizeExtractedText(collectText(matches));
 }

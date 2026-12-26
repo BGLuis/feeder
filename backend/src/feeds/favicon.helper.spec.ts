@@ -59,4 +59,24 @@ describe('favicon.helper', () => {
     expect(asset?.contentType).toBe('image/png');
     expect(safeFetchSpy).toHaveBeenCalledTimes(3);
   });
+
+  it('gives up on a page of unclosed link tags without holding the process', async () => {
+    jest
+      .spyOn(ssrf, 'assertUrlAllowed')
+      .mockResolvedValue(new URL('https://hostile.example/'));
+    jest
+      .spyOn(ssrf, 'safeFetch')
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        new Response('<link '.repeat((512 * 1024) / 6), {
+          headers: { 'content-type': 'text/html' },
+        }),
+      );
+
+    const start = performance.now();
+    await expect(
+      fetchSiteFavicon('https://hostile.example/'),
+    ).resolves.toBeNull();
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
 });

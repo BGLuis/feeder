@@ -1,3 +1,4 @@
+import { findTags } from '../common/html/tags';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
 
 export interface FaviconAsset {
@@ -114,10 +115,7 @@ async function tryFetchImage(
 
 function extractIconLinks(html: string, baseOrigin: string): string[] {
   const links: string[] = [];
-  const tagRegex = /<link\b[^>]*>/gi;
-  let match: RegExpExecArray | null;
-  while ((match = tagRegex.exec(html)) !== null) {
-    const tag = match[0];
+  for (const tag of findTags(html, 'link')) {
     const relMatch = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
     const rel = (
       relMatch?.[1] ||
