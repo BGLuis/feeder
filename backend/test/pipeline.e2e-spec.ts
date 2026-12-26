@@ -9,6 +9,7 @@ import { Article } from '../src/feeds/entities/article.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
 import { FeedsScheduler } from '../src/feeds/feeds.scheduler';
+import { FeedsService } from '../src/feeds/feeds.service';
 import { ScraperProcessor } from '../src/scraper/scraper.processor';
 import { Webhook } from '../src/webhooks/entities/webhook.entity';
 
@@ -134,19 +135,85 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
       expect(enqueued).toEqual(['src-never', 'src-oldest', 'src-recent']);
     });
 
+    it('an edited source does not keep the validators a job in flight stored for its old URL', async () => {
+      const oldUrl = 'https://a.example/old';
+      await addSubscribedSource('src-own', oldUrl, null);
+      await ds.query('UPDATE `source` SET isPrivate = 1');
+      const [{ id: subscriptionId }]: { id: string }[] = await ds.query(
+        'SELECT id FROM `subscription`',
+      );
+      // The job commits between the SELECT and the UPDATE of save().
+      const jobInFlight = {
+        listenTo: () => Source,
+        beforeUpdate: async () => {
+          await ds.query(
+            'UPDATE `source` SET etag = ? WHERE id = ? AND url = ?',
+            ['"old"', 'src-own', oldUrl],
+          );
+        },
+      };
+      ds.subscribers.push(jobInFlight);
+      const unused = undefined as never;
+      const service = new FeedsService(
+        ds.getRepository(Source),
+        ds.getRepository(Subscription),
+        unused,
+        unused,
+        unused,
+        unused,
+        unused,
+      );
+
+      try {
+        await service.updateSubscription(userId, subscriptionId, {
+          url: 'https://b.example/new',
+        });
+      } finally {
+        ds.subscribers.splice(ds.subscribers.indexOf(jobInFlight), 1);
+      }
+
+      await expect(
+        ds.getRepository(Source).findOneByOrFail({ id: 'src-own' }),
+      ).resolves.toMatchObject({
+        url: 'https://b.example/new',
+        etag: null,
+        lastModified: null,
+      });
+    });
+
     describe('RSS ingestion', () => {
       let server: Server;
       let feedUrl: string;
+      let etag: string | undefined;
+      let extraItem: string;
+      const statuses: number[] = [];
 
       beforeAll(async () => {
-        server = createServer((_req, res) => {
+        server = createServer((req, res) => {
           const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+          if (req.url !== '/feed') {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          if (etag) res.setHeader('etag', etag);
+          // Like Express, which never answers 304 to a no-cache request.
+          const reload = req.headers['cache-control'] === 'no-cache';
+          res.statusCode =
+            etag && !reload && req.headers['if-none-match'] === etag
+              ? 304
+              : 200;
+          statuses.push(res.statusCode);
+          if (res.statusCode === 304) {
+            res.end();
+            return;
+          }
           res.setHeader('content-type', 'application/rss+xml');
           res.end(
             `<?xml version="1.0"?><rss version="2.0"><channel><title>e2e</title>
 						<item><title>One</title><link>${base}/one</link></item>
 						<item><title>Two</title><link>${base}/two</link></item>
-						</channel></rss>`,
+						${extraItem}</channel></rss>`,
           );
         });
         await new Promise<void>((resolve) =>
@@ -155,13 +222,18 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
         feedUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/feed`;
       });
 
+      beforeEach(() => {
+        etag = undefined;
+        extraItem = '';
+        statuses.length = 0;
+      });
+
       afterAll(async () => {
         await new Promise((resolve) => server.close(resolve));
       });
 
-      it('a second fetch of the same feed succeeds and stores nothing new', async () => {
-        await addSubscribedSource('src-rss', feedUrl, null);
-        const processor = new ScraperProcessor(
+      const createProcessor = () =>
+        new ScraperProcessor(
           ds.getRepository(Article),
           ds.getRepository(Source),
           ds.getRepository(Subscription),
@@ -172,13 +244,17 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
               key === 'SSRF_ALLOWED_HOSTS' ? '127.0.0.1' : undefined,
           } as unknown as ConfigService,
         );
-        const job = (id: string) =>
-          ({
-            id,
-            data: { sourceId: 'src-rss', url: feedUrl },
-            attemptsMade: 0,
-            opts: { attempts: 1 },
-          }) as never;
+      const job = (id: string) =>
+        ({
+          id,
+          data: { sourceId: 'src-rss', url: feedUrl },
+          attemptsMade: 0,
+          opts: { attempts: 1 },
+        }) as never;
+
+      it('a second fetch of the same feed succeeds and stores nothing new', async () => {
+        await addSubscribedSource('src-rss', feedUrl, null);
+        const processor = createProcessor();
 
         await expect(processor.process(job('first'))).resolves.toEqual({
           newArticles: 2,
@@ -187,6 +263,28 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
           newArticles: 0,
         });
         await expect(ds.getRepository(Article).count()).resolves.toBe(2);
+      });
+
+      it('an unchanged feed answers 304 and a changed one still brings the new article', async () => {
+        await addSubscribedSource('src-rss', feedUrl, null);
+        const processor = createProcessor();
+        etag = 'W/"v1"';
+
+        await processor.process(job('first'));
+        await expect(processor.process(job('unchanged'))).resolves.toEqual({
+          newArticles: 0,
+        });
+        expect(statuses).toEqual([200, 304]);
+
+        etag = 'W/"v2"';
+        extraItem = `<item><title>Three</title><link>${feedUrl}/three</link></item>`;
+        await expect(processor.process(job('changed'))).resolves.toEqual({
+          newArticles: 1,
+        });
+        expect(statuses).toEqual([200, 304, 200]);
+        await expect(
+          ds.getRepository(Source).findOneByOrFail({ id: 'src-rss' }),
+        ).resolves.toMatchObject({ etag: 'W/"v2"', consecutiveMisses: 0 });
       });
     });
   });

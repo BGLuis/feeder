@@ -33,6 +33,7 @@ describe('FeedsService', () => {
       save: jest
         .fn()
         .mockImplementation((s) => Promise.resolve({ id: 's-new', ...s })),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       delete: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     subscriptionRepository = {
@@ -483,6 +484,37 @@ describe('FeedsService', () => {
         });
         expect(shared.selectors.script).toBe('return secretScript()');
       });
+    });
+
+    it.each([
+      { url: 'http://new.com' },
+      { type: SourceType.SCRAPE },
+      { deliveryMode: DeliveryMode.NOTICE },
+      { selectors: { item: 'li' } },
+      { apiConfig: { itemsPath: 'items' } },
+    ])('makes the next fetch a full one after changing %j', async (change) => {
+      subscriptionRepository.findOne.mockResolvedValueOnce({
+        id: 'sub-1',
+        source: {
+          id: 'src-own',
+          url: 'http://old.com',
+          isPrivate: true,
+          type: SourceType.RSS,
+          etag: '"v1"',
+          lastModified: 'Wed, 21 Oct 2026 07:28:00 GMT',
+        },
+      });
+      subscriptionRepository.count.mockResolvedValueOnce(1);
+
+      await service.updateSubscription('user-1', 'sub-1', change);
+
+      expect(sourceRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'src-own',
+          etag: null,
+          lastModified: null,
+        }),
+      );
     });
   });
 

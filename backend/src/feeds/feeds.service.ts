@@ -519,7 +519,15 @@ export class FeedsService {
         sub.source.apiConfig = nextApiConfig;
         sub.source.deliveryMode = nextDeliveryMode;
         sub.source.type = nextType;
+        sub.source.etag = null;
+        sub.source.lastModified = null;
         await this.sourceRepository.save(sub.source);
+        // save() skips a column that was already NULL when it read the row, so
+        // it would keep what a job in flight for the old URL stored since then.
+        await this.sourceRepository.update(sub.source.id, {
+          etag: null,
+          lastModified: null,
+        });
       } else {
         const clone = new Source();
         clone.url = nextUrl;
