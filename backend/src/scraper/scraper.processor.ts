@@ -530,6 +530,9 @@ export class ScraperProcessor
             'If-Modified-Since': source.lastModified,
           }),
         },
+        // By default fetch marks a request with validators `no-cache`, and some
+        // servers (Express) then never answer 304. This mode sends `max-age=0`.
+        ...((source.etag || source.lastModified) && { cache: 'no-cache' }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(NAV_TIMEOUT_MS)]),
       },
       this.allowedHosts,

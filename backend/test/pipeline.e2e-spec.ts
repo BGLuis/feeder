@@ -197,8 +197,12 @@ describe('Ingestion pipeline against MySQL (e2e)', () => {
             return;
           }
           if (etag) res.setHeader('etag', etag);
+          // Like Express, which never answers 304 to a no-cache request.
+          const reload = req.headers['cache-control'] === 'no-cache';
           res.statusCode =
-            etag && req.headers['if-none-match'] === etag ? 304 : 200;
+            etag && !reload && req.headers['if-none-match'] === etag
+              ? 304
+              : 200;
           statuses.push(res.statusCode);
           if (res.statusCode === 304) {
             res.end();
