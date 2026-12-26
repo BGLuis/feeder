@@ -1,5 +1,4 @@
 import { decodeHTMLStrict } from 'entities';
-import Parser from 'rss-parser';
 import { isSyntacticallySafeUrl, safeFetch } from '../common/net/ssrf-guard';
 
 export interface DiscoveredFeed {
@@ -14,8 +13,10 @@ const BODY_MAX_BYTES = 5 * 1024 * 1024;
 // Same limit as SubscribeDto.url.
 const URL_MAX = 2048;
 const FEEDS_MAX = 20;
+// Each candidate costs a URL parse, also when it is then rejected.
+const CANDIDATES_MAX = 100;
 const TITLE_MAX = 200;
-const READ_ATTRIBUTES = ['rel', 'type', 'href', 'title'];
+const READ_ATTRIBUTES = ['rel', 'type', 'href', 'title', 'version'];
 const FEED_TYPES = ['application/rss+xml', 'application/atom+xml'];
 
 /**
@@ -25,6 +26,9 @@ const FEED_TYPES = ['application/rss+xml', 'application/atom+xml'];
  */
 const HTML_TOKEN =
   /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[\s\S]*?(?:<\/\1|$)|<(link|base)(?=[\s/>])/gi;
+/** Finds the root element of an XML document in group 1. */
+const XML_ROOT =
+  /<\?[\s\S]*?(?:\?>|$)|<!--[\s\S]*?(?:-->|$)|<![^>]*(?:>|$)|<([^\s/>]+)/g;
 /** Next attribute, or the `>` of the tag. As in HTML, quotes delimit only after `=`. */
 const ATTRIBUTE =
   /[\s/]*(?:(>)|([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)(?:"|$)|'([^']*)(?:'|$)|([^\s>]*)))?)/y;
@@ -39,16 +43,6 @@ async function readCapped(res: Response): Promise<string> {
     if (size >= BODY_MAX_BYTES) break;
   }
   return Buffer.concat(chunks).subarray(0, BODY_MAX_BYTES).toString('utf8');
-}
-
-async function isFeed(body: string): Promise<boolean> {
-  if (!/<(?:rss|feed|rdf:RDF)[\s>]/.test(body)) return false;
-  try {
-    await new Parser().parseString(body);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** Attributes of the tag whose name ends at `start`; null when it is never closed. */
@@ -81,6 +75,29 @@ function isFeedLink(link: Map<string, string>): boolean {
   return rel.includes('alternate') && FEED_TYPES.includes(mediaType(link));
 }
 
+/**
+ * Accepts the roots that rss-parser accepts. The root is all that is needed here,
+ * and reading it costs the same however many items the document has.
+ */
+function isFeed(body: string): boolean {
+  XML_ROOT.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  do match = XML_ROOT.exec(body);
+  while (match && !match[1]);
+  if (!match) return false;
+  if (match[1] === 'feed' || match[1] === 'rdf:RDF') return true;
+  if (match[1] !== 'rss') return false;
+  const version = readAttributes(body, XML_ROOT.lastIndex)?.attributes.get(
+    'version',
+  );
+  return /^2|0\.9/.test(version ?? '');
+}
+
+/** Asked before parsing, whose cost grows faster than the length of an international host. */
+function fitsUrl(href: string): boolean {
+  return Buffer.byteLength(href) <= URL_MAX;
+}
+
 function resolveUrl(href: string, base: string): string | null {
   try {
     return new URL(href, base).toString();
@@ -93,7 +110,7 @@ export function extractFeedLinks(
   html: string,
   pageUrl: string,
 ): DiscoveredFeed[] {
-  const links: Map<string, string>[] = [];
+  const links = new Map<string, Map<string, string>>();
   let baseHref: string | undefined;
   HTML_TOKEN.lastIndex = 0;
   let token: RegExpExecArray | null;
@@ -103,16 +120,22 @@ export function extractFeedLinks(
     const parsed = readAttributes(html, HTML_TOKEN.lastIndex);
     if (!parsed) break;
     HTML_TOKEN.lastIndex = parsed.end;
-    if (tag === 'base') baseHref ??= parsed.attributes.get('href');
-    else if (isFeedLink(parsed.attributes)) links.push(parsed.attributes);
+    const href = parsed.attributes.get('href');
+    if (!href || !fitsUrl(href)) continue;
+    if (tag === 'base') baseHref ??= href;
+    else if (
+      links.size < CANDIDATES_MAX &&
+      !links.has(href) &&
+      isFeedLink(parsed.attributes)
+    ) {
+      links.set(href, parsed.attributes);
+    }
   }
   const base = resolveUrl(baseHref ?? '', pageUrl) ?? pageUrl;
 
   const feeds = new Map<string, DiscoveredFeed>();
-  for (const link of links) {
+  for (const [href, link] of links) {
     if (feeds.size >= FEEDS_MAX) break;
-    const href = link.get('href');
-    if (!href) continue;
     const url = resolveUrl(href, base);
     if (
       !url ||
@@ -151,6 +174,6 @@ export async function discoverFeeds(
   if (!res.ok) throw new Error(`status ${res.status}`);
 
   const body = await readCapped(res);
-  if (await isFeed(body)) return [{ url }];
+  if (isFeed(body)) return [{ url }];
   return extractFeedLinks(body, res.url || url);
 }

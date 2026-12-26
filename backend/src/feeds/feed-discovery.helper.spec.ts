@@ -156,27 +156,87 @@ describe('extractFeedLinks', () => {
     expect(feeds[0].title).toHaveLength(200);
   });
 
-  it.each([
-    ['unclosed comments', '<!--'],
-    ['unclosed scripts', '<script '],
-    ['unclosed links', '<link '],
-    ['odd quotes', `<link a="' `],
-    ['equal signs', '<link = a= '],
-    ['blanks', '<link a          '],
-    ['one tag full of quoted values', '=""'],
-    ['one tag full of open quotes', ` a="'`],
-    ['many tags', '<link a>'],
-    [
-      'many feeds',
-      '<link rel=alternate type=application/rss+xml href=http://10.0.0.1/>',
-    ],
-  ])('scans hostile HTML in linear time: %s', (_, piece) => {
-    // A linear scan takes about a second here, a quadratic one more than minutes.
-    const size = 5 * 1024 * 1024;
-    const html = `<link ${piece.repeat(Math.ceil(size / piece.length))}"`;
-    const start = Date.now();
-    extractFeedLinks(html, PAGE);
-    expect(Date.now() - start).toBeLessThan(4000);
+  it('finds a feed declared after hundreds of alternates that are not feeds', () => {
+    const hreflang = Array.from(
+      { length: 500 },
+      (_, i) => `<link rel="alternate" hreflang="x-${i}" href="/${i}/">`,
+    ).join('');
+    const repeated =
+      `<link rel="alternate" type="application/rss+xml" href="/a.xml">`.repeat(
+        500,
+      );
+    const html = `${hreflang}${repeated}
+      <link rel="alternate" type="application/rss+xml" href="/b.xml">`;
+
+    expect(extractFeedLinks(html, PAGE).map((f) => f.url)).toEqual([
+      'https://example.com/a.xml',
+      'https://example.com/b.xml',
+    ]);
+  });
+
+  it('gives up on a page after 100 links that lead nowhere', () => {
+    const page = (rejected: number) =>
+      Array.from({ length: rejected }, (_, i) => `http://10.0.0.1/${i}`)
+        .concat('/ok.xml')
+        .map(
+          (href) =>
+            `<link rel="alternate" type="application/rss+xml" href="${href}">`,
+        )
+        .join('');
+
+    expect(extractFeedLinks(page(99), PAGE)).toHaveLength(1);
+    expect(extractFeedLinks(page(100), PAGE)).toEqual([]);
+  });
+
+  it('ignores a <base> too long to be a URL', () => {
+    const html = `<base href="/${'a'.repeat(2048)}/">
+      <link rel="alternate" type="application/rss+xml" href="feed.xml">`;
+
+    expect(extractFeedLinks(html, PAGE).map((f) => f.url)).toEqual([
+      'https://example.com/blog/feed.xml',
+    ]);
+  });
+
+  describe('stays fast on hostile HTML', () => {
+    const SIZE = 1024 * 1024;
+    const fill = (piece: string) =>
+      piece.repeat(Math.ceil(SIZE / piece.length));
+    const feedLink = (href: string) =>
+      `<link rel=alternate type=application/rss+xml href="${href}">`;
+    const idnHost = (seed: number) =>
+      Array.from({ length: 2000 }, (_, i) =>
+        String.fromCodePoint(0x4e00 + ((i * 7919 + seed) % 20000)),
+      ).join('');
+
+    it.each([
+      ['unclosed comments', fill('<!--')],
+      ['unclosed scripts', fill('<script ')],
+      ['unclosed links', fill('<link ')],
+      ['links with odd quotes', fill(`<link a="' `)],
+      ['equal signs', `<link ${fill('= a= ')}`],
+      ['blanks', `<link ${fill('a          ')}`],
+      ['one tag full of quoted values', `<link ${fill('=""')}`],
+      ['one tag full of open quotes', `<link ${fill(` a="'`)}`],
+      ['many tags', fill('<link a>')],
+      ['many rejected feeds', fill(feedLink('http://10.0.0.1/'))],
+      [
+        'a long <base> and many feeds',
+        `<base href="https://example.com/${fill('a')}">${Array.from(
+          { length: 20_000 },
+          (_, i) => feedLink(`http://10.0.0.1/${i}`),
+        ).join('')}`,
+      ],
+      [
+        'many long international hosts',
+        Array.from({ length: 800 }, (_, i) =>
+          feedLink(`http://${idnHost(i)}/`),
+        ).join(''),
+      ],
+    ])('%s', (_, html) => {
+      const start = Date.now();
+      extractFeedLinks(html, PAGE);
+      expect(Date.now() - start).toBeLessThan(1500);
+    });
   });
 });
 
@@ -184,7 +244,20 @@ describe('discoverFeeds', () => {
   it.each([
     ['RSS', RSS],
     ['Atom', ATOM],
+    [
+      'RSS 0.91 with a DOCTYPE',
+      `<?xml version="1.0"?><!-- <html> -->
+      <!DOCTYPE rss [<!ENTITY copy "&#169;">]>
+      <rss version="0.91"><channel><title>Old</title></channel></rss>`,
+    ],
+    [
+      'RSS 1.0',
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+      <channel><title>RDF</title></channel></rdf:RDF>`,
+    ],
   ])('returns the URL itself when it already is %s', async (_, xml) => {
+    // The scraper's parser must agree that this is a feed.
+    await expect(new Parser().parseString(xml)).resolves.toBeDefined();
     respond(xml);
     await expect(discoverFeeds('https://example.com/f', '')).resolves.toEqual([
       { url: 'https://example.com/f' },
@@ -220,6 +293,26 @@ describe('discoverFeeds', () => {
       accept: 'application/rss+xml, application/xml, text/xml, */*',
     });
   });
+
+  it('does not take a page for a feed because it quotes one', async () => {
+    respond(`<!doctype html><html><body><pre>${RSS}</pre></body></html>`);
+    await expect(discoverFeeds(PAGE, '')).resolves.toEqual([]);
+  });
+
+  it('recognises a feed by its root, without reading its items', async () => {
+    respond('<rss version="2.0"><channel><item><title>Cut at the ca');
+    await expect(discoverFeeds(PAGE, '')).resolves.toEqual([{ url: PAGE }]);
+  });
+
+  it.each(['<!--', '<?', '<!'])(
+    'looks for the root of a document full of %s in linear time',
+    async (piece) => {
+      const start = Date.now();
+      respond(piece.repeat((1024 * 1024) / piece.length));
+      await expect(discoverFeeds(PAGE, '')).resolves.toEqual([]);
+      expect(Date.now() - start).toBeLessThan(1500);
+    },
+  );
 
   it('returns an empty list for a page without feed links', async () => {
     respond('<html><head><title>Hi</title></head></html>');
