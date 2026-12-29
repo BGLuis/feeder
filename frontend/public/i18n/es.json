@@ -248,7 +248,7 @@
     "EMPTY_DESC": "Todavía no te has suscrito a ninguna fuente. Empieza explorando para llenar tu panel.",
     "ADD_FIRST_SOURCE": "Añadir tu primera fuente",
     "NO_SOURCES_FOR_TAG": "Ninguna fuente coincide con este filtro.",
-    "EDIT_SUBTITLE": "Actualiza el nombre de la fuente, etiquetas y selectores de contenido",
+    "EDIT_SUBTITLE": "Actualiza la configuración de esta fuente",
     "SOURCE_NAME": "Nombre de la Fuente",
     "TAGS": "Etiquetas",
     "TAGS_HINT": "(Pulsa Enter o Coma)",

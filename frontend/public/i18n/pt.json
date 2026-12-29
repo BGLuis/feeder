@@ -248,7 +248,7 @@
     "EMPTY_DESC": "Você ainda não se inscreveu em nenhuma fonte. Comece explorando para preencher seu painel.",
     "ADD_FIRST_SOURCE": "Adicionar primeira fonte",
     "NO_SOURCES_FOR_TAG": "Nenhuma fonte corresponde a este filtro.",
-    "EDIT_SUBTITLE": "Atualize o nome da fonte, tags e seletores de conteúdo",
+    "EDIT_SUBTITLE": "Atualize as configurações desta fonte",
     "SOURCE_NAME": "Nome da Fonte",
     "TAGS": "Tags",
     "TAGS_HINT": "(Pressione Enter ou Vírgula)",

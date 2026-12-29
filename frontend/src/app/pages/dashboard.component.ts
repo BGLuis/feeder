@@ -434,28 +434,32 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
         ></app-input>
 
         <!-- Advanced Selectors -->
-        <div class="flex flex-col gap-1.5">
-          <span id="edit-feed-selectors-label" class="text-label text-text-primary">
-            {{ 'DASHBOARD.ADVANCED_SELECTORS' | translate }}
-          </span>
-          <app-code-editor
-            aria-labelledby="edit-feed-selectors-label"
-            title="HTML Selectors"
-            language="json"
-            height="180px"
-            [code]="tempSelectorsJson"
-            [templates]="selectorTemplates"
-            (codeChange)="tempSelectorsJson = $event"
-          ></app-code-editor>
+        @if (editingFeed()?.source?.type === 'SCRAPE') {
+          <div class="flex flex-col gap-1.5">
+            <span id="edit-feed-selectors-label" class="text-label text-text-primary">
+              {{ 'DASHBOARD.ADVANCED_SELECTORS' | translate }}
+            </span>
+            <app-code-editor
+              aria-labelledby="edit-feed-selectors-label"
+              title="HTML Selectors"
+              language="json"
+              height="180px"
+              [code]="tempSelectorsJson"
+              [templates]="selectorTemplates"
+              (codeChange)="tempSelectorsJson = $event"
+            ></app-code-editor>
+            @if (!editingFeed()?.source?.hasHiddenConfig) {
+              <p class="text-xs text-text-tertiary">
+                {{ 'DASHBOARD.SELECTORS_HINT' | translate }}
+              </p>
+            }
+          </div>
+        }
+        @if (editingFeed()?.source?.hasHiddenConfig) {
           <p class="text-xs text-text-tertiary">
-            {{
-              (editingFeed()?.source?.hasHiddenConfig
-                ? 'FEED.HIDDEN_CONFIG_HINT'
-                : 'DASHBOARD.SELECTORS_HINT'
-              ) | translate
-            }}
+            {{ 'FEED.HIDDEN_CONFIG_HINT' | translate }}
           </p>
-        </div>
+        }
 
         <!-- Delivery Mode & Pause -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border-subtle">

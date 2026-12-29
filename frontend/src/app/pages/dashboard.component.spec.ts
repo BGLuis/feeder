@@ -194,6 +194,23 @@ describe('DashboardComponent', () => {
     });
   });
 
+  it.each([
+    ['RSS', false],
+    ['API', false],
+    ['SCRAPE', true],
+  ])('offers the HTML selectors of a %s source: %s', async (type, offered) => {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component.openEditModal({
+      id: '1',
+      source: { id: 's1', name: 'Site', url: 'https://site.dev', type },
+    });
+    fixture.detectChanges();
+
+    const editor = fixture.nativeElement.querySelector('app-code-editor');
+    expect(Boolean(editor)).toBe(offered);
+  });
+
   it('sends null when the user clears the selectors of a private source', async () => {
     feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
     component.openEditModal({

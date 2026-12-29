@@ -248,7 +248,7 @@
     "EMPTY_DESC": "You haven't subscribed to any sources. Start exploring to populate your dashboard.",
     "ADD_FIRST_SOURCE": "Add your first source",
     "NO_SOURCES_FOR_TAG": "No sources match this filter.",
-    "EDIT_SUBTITLE": "Update source name, tags, and content selectors",
+    "EDIT_SUBTITLE": "Update the settings of this source",
     "SOURCE_NAME": "Source Name",
     "TAGS": "Tags",
     "TAGS_HINT": "(Press Enter or Comma)",
