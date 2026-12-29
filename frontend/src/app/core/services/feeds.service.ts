@@ -33,6 +33,8 @@ export interface FeedSubscriptionPayload {
   tags?: string[];
   isPrivate?: boolean;
   hideFromTimeline?: boolean;
+  filterHasImage?: boolean;
+  filterKeywords?: string[];
   type?: SourceType;
   deliveryMode?: DeliveryMode;
   apiConfig?: ApiConfig;
@@ -46,6 +48,8 @@ export interface FeedSubscription {
   tags?: string[];
   isPaused?: boolean;
   hideFromTimeline?: boolean;
+  filterHasImage?: boolean;
+  filterKeywords?: string[] | null;
   source?: {
     id: string;
     url: string;
@@ -284,6 +288,8 @@ export class FeedsService {
       selectors?: Record<string, unknown> | null;
       isPaused?: boolean;
       hideFromTimeline?: boolean;
+      filterHasImage?: boolean;
+      filterKeywords?: string[];
       deliveryMode?: DeliveryMode;
       apiConfig?: ApiConfig | null;
     },

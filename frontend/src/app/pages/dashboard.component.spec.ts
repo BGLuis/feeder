@@ -211,6 +211,33 @@ describe('DashboardComponent', () => {
     expect(Boolean(editor)).toBe(offered);
   });
 
+  it('shows the stored filter and saves the edited one', async () => {
+    feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
+    fixture.detectChanges();
+    await fixture.whenStable();
+    component.openEditModal({
+      id: '1',
+      filterHasImage: true,
+      filterKeywords: ['angular', 'nest'],
+      source: { id: 's1', name: 'Feed', url: 'https://feed.dev', type: 'RSS' },
+    });
+    fixture.detectChanges();
+
+    const keywords = fixture.nativeElement.querySelector(
+      '#edit-feed-filter-keywords',
+    ) as HTMLInputElement;
+    expect(keywords.value).toBe('angular, nest');
+    keywords.value = 'angular, , security ,angular';
+    keywords.dispatchEvent(new Event('input'));
+
+    await component.saveEdit('Feed', 'https://feed.dev', '');
+
+    expect(feedsServiceSpy.updateSubscription.mock.calls[0][1]).toMatchObject({
+      filterHasImage: true,
+      filterKeywords: ['angular', 'security'],
+    });
+  });
+
   it('sends null when the user clears the selectors of a private source', async () => {
     feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
     component.openEditModal({

@@ -40,6 +40,7 @@ import { BadgeComponent } from '../ui/atoms/badge.component';
 import { InputComponent } from '../ui/atoms/input.component';
 import { ToggleComponent } from '../ui/atoms/toggle.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
+import { ArticleFilterFieldsComponent, parseKeywords } from '../ui/molecules/article-filter-fields.component';
 import { ModalComponent } from '../ui/organisms/modal.component';
 import { CodeEditorComponent, CodeTemplate } from '../ui/atoms/code-editor.component';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
@@ -70,6 +71,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
     InputComponent,
     ToggleComponent,
     AlertComponent,
+    ArticleFilterFieldsComponent,
     ModalComponent,
     CodeEditorComponent,
     TranslatePipe,
@@ -511,6 +513,14 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
             ></app-toggle>
           </div>
         </div>
+
+        @if (editDeliveryMode() === 'INDIVIDUAL') {
+          <app-article-filter-fields
+            idPrefix="edit-feed-filter"
+            [(hasImage)]="editFilterHasImage"
+            [(keywords)]="editFilterKeywords"
+          ></app-article-filter-fields>
+        }
       </div>
 
       <div footer class="flex items-center gap-3">
@@ -570,6 +580,8 @@ export class DashboardComponent implements OnInit {
   editDeliveryMode = signal<DeliveryMode>('INDIVIDUAL');
   editIsPaused = signal(false);
   editHideFromTimeline = signal(false);
+  editFilterHasImage = signal(false);
+  editFilterKeywords = signal('');
 
   greetingTitle = computed(() => {
     const user = this.authService?.currentUser?.();
@@ -735,6 +747,8 @@ export class DashboardComponent implements OnInit {
     this.editDeliveryMode.set(feed.source?.deliveryMode || 'INDIVIDUAL');
     this.editIsPaused.set(Boolean(feed.isPaused));
     this.editHideFromTimeline.set(Boolean(feed.hideFromTimeline));
+    this.editFilterHasImage.set(Boolean(feed.filterHasImage));
+    this.editFilterKeywords.set((feed.filterKeywords ?? []).join(', '));
   }
 
   onEditDeliveryModeChange(event: Event) {
@@ -806,6 +820,8 @@ export class DashboardComponent implements OnInit {
           newSelectorsStr.trim() === this.getSelectorsJson(feed) ? undefined : selectorsObj,
         isPaused: this.editIsPaused(),
         hideFromTimeline: this.editHideFromTimeline(),
+        filterHasImage: this.editFilterHasImage(),
+        filterKeywords: parseKeywords(this.editFilterKeywords()),
         deliveryMode: changed(this.editDeliveryMode(), feed.source?.deliveryMode || 'INDIVIDUAL'),
       });
       await this.loadFeeds();

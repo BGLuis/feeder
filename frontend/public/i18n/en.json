@@ -207,6 +207,14 @@
     "FAILED_AT": "Failed {{time}}",
     "HIDDEN_CONFIG_HINT": "This source is shared, so its extraction settings are hidden. To change its URL or delivery mode, add the source again as private with your own settings."
   },
+  "FILTER": {
+    "TITLE": "Article filter",
+    "HAS_IMAGE": "Only articles with an image",
+    "HAS_IMAGE_DESC": "Hide the ones that come without an image",
+    "KEYWORDS": "Contains any of these words",
+    "KEYWORDS_PLACEHOLDER": "angular, security",
+    "KEYWORDS_HINT": "Separate with commas. Searches the title and the text; leave empty to show everything."
+  },
   "DASHBOARD": {
     "TITLE": "Overview",
     "GREETING_MORNING": "Good morning, {{name}}",
