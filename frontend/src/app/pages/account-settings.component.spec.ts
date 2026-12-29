@@ -3,21 +3,17 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { provideTranslateService, TranslateService } from '@ngx-translate/core';
-import { startAuthentication } from '@simplewebauthn/browser';
 import enJson from '../../../public/i18n/en.json';
 import { authInterceptor } from '../core/auth.interceptor';
+import { START_PASSKEY_AUTHENTICATION } from '../core/passkey.token';
 import { SettingsComponent } from './settings.component';
-
-vi.mock('@simplewebauthn/browser', () => ({
-  startAuthentication: vi.fn(),
-  startRegistration: vi.fn(),
-}));
 
 describe('Settings account section', () => {
   let fixture: ComponentFixture<SettingsComponent>;
   let httpMock: HttpTestingController;
   let navigateSpy: ReturnType<typeof vi.spyOn>;
   let storage: Record<string, string>;
+  const startAuthentication = vi.fn();
 
   const el = () => fixture.nativeElement as HTMLElement;
   const query = <T extends HTMLElement>(selector: string) => el().querySelector<T>(selector);
@@ -78,6 +74,7 @@ describe('Settings account section', () => {
         provideRouter([]),
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
+        { provide: START_PASSKEY_AUTHENTICATION, useValue: startAuthentication },
         provideTranslateService({ lang: 'en' }),
       ],
     });
@@ -177,7 +174,7 @@ describe('Settings account section', () => {
   });
 
   it('has no password form on a passkey-only account and confirms its deletion with the passkey of the current email', async () => {
-    vi.mocked(startAuthentication).mockResolvedValue({ id: 'assertion' } as any);
+    startAuthentication.mockResolvedValue({ id: 'assertion' });
     await render(false);
     expect(query('#account-current-password')).toBeNull();
 
