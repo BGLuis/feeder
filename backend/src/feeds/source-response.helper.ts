@@ -43,14 +43,24 @@ function visibleError(source: Source): string | null {
 
 /** Only for the subscription's own user: includes a private source's selectors. */
 export function toSubscriptionResponse(subscription: Subscription) {
-  const { id, customName, tags, isPaused, hideFromTimeline, source } =
-    subscription;
+  const {
+    id,
+    customName,
+    tags,
+    isPaused,
+    hideFromTimeline,
+    filterHasImage,
+    filterKeywords,
+    source,
+  } = subscription;
   return {
     id,
     customName,
     tags,
     isPaused,
     hideFromTimeline,
+    filterHasImage,
+    filterKeywords,
     source: {
       ...toSourceResponse(source),
       hasHiddenConfig: hasHiddenConfig(source),

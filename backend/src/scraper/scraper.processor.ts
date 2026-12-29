@@ -24,6 +24,7 @@ import {
   SourceType,
 } from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
+import { matchesSubscriptionFilter } from '../feeds/subscription-filter.helper';
 import { Webhook } from '../webhooks/entities/webhook.entity';
 import { renderWebhookPayload } from '../webhooks/webhook-payload';
 import {
@@ -32,8 +33,8 @@ import {
   DeliveryMode,
   getByDotPath,
   interpolateUrlTemplate,
-  parseDateValue,
   newestFirst,
+  parseDateValue,
   parseSelectorWithAttr,
   resolveApiHeaders,
   sha256Hex,
@@ -1710,6 +1711,7 @@ export class ScraperProcessor
       const customFeedIds = matchingFeeds.map((cf) => cf.id);
 
       for (const article of articles) {
+        if (!matchesSubscriptionFilter(sub, article)) continue;
         const kind: string = (article as any).kind ?? 'ARTICLE';
 
         if (kind !== 'NOTICE' && this.alertsService) {
@@ -1794,6 +1796,7 @@ export class ScraperProcessor
         const userSub = activeSubs.find((s) => s.user.id === webhook.user.id);
         if (!userSub) continue;
         if (!this.webhookMatches(webhook, userSub, source)) continue;
+        if (!matchesSubscriptionFilter(userSub, article)) continue;
 
         const payload = this.renderPayload(webhook, article, source);
         if (!payload) continue;

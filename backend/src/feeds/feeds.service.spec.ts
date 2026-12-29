@@ -363,6 +363,26 @@ describe('FeedsService', () => {
       expect(sourceRepository.save).not.toHaveBeenCalled();
     });
 
+    it('sets a filter without copying the shared source', async () => {
+      const source = { id: 'src-1', url: 'http://rss.com', isPrivate: false };
+      subscriptionRepository.findOne.mockResolvedValueOnce({
+        id: 'sub-1',
+        source,
+      });
+
+      const res = await service.updateSubscription('user-1', 'sub-1', {
+        filterHasImage: true,
+        filterKeywords: [' angular ', 'angular', ''],
+      });
+
+      expect(res).toMatchObject({
+        filterHasImage: true,
+        filterKeywords: ['angular'],
+        source: { id: 'src-1' },
+      });
+      expect(sourceRepository.save).not.toHaveBeenCalled();
+    });
+
     it('copies a shared Source instead of mutating it in place', async () => {
       const sharedSource = {
         id: 'src-shared',
