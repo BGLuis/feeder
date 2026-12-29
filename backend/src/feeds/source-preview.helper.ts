@@ -9,6 +9,7 @@ import {
 import { isUrlTooLong } from '../common/net/url-length';
 import { ApiConfigDto, SelectorsDto, TestSourceDto } from './dto/feeds.dto';
 import { SourceType } from './entities/source.entity';
+import { newestFirst } from '../scraper/scraper.helpers';
 import Parser = require('./feed-parser');
 
 export interface PreviewItem {
@@ -254,7 +255,7 @@ async function testRssSource(
     },
   });
   const feed = await parser.parseString(buf.toString('utf8'));
-  const items: PreviewItem[] = (feed.items || [])
+  const items: PreviewItem[] = newestFirst(feed.items || [])
     .slice(0, PREVIEW_MAX_ITEMS)
     .map((item) => ({
       title: String(item.title || 'Untitled').slice(0, 512),

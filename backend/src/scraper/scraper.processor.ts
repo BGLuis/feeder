@@ -33,6 +33,7 @@ import {
   getByDotPath,
   interpolateUrlTemplate,
   parseDateValue,
+  newestFirst,
   parseSelectorWithAttr,
   resolveApiHeaders,
   sha256Hex,
@@ -584,7 +585,7 @@ export class ScraperProcessor
 
     const feed = await this.rssParser.parseString(buf.toString('utf8'));
     const maxCap = deliveryMode === 'DIGEST' ? MAX_DIGEST_ITEMS : MAX_ITEMS;
-    const items = (feed.items || []).slice(0, maxCap);
+    const items = newestFirst(feed.items || []).slice(0, maxCap);
 
     const links = items
       .map((i) => i.link)

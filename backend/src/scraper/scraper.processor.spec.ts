@@ -673,6 +673,22 @@ describe('ScraperProcessor', () => {
       expect(res).toEqual({ newArticles: 50 });
     });
 
+    it('keeps the newest items of a feed that lists the oldest first', async () => {
+      const items = Array.from({ length: 124 }, (_, i) => ({
+        title: `Post ${i}`,
+        link: `https://feed.example/thread#p${i}`,
+        pubDate: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
+      }));
+      parseStringMock.mockResolvedValue({ items });
+
+      await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+
+      const saved = articleRepo.save.mock.calls.map((c: any) => c[0].title);
+      expect(saved).toHaveLength(50);
+      expect(saved[0]).toBe('Post 123');
+      expect(saved[49]).toBe('Post 74');
+    });
+
     it('calculateNextFetch calls update with only the three scheduling fields', async () => {
       parseStringMock.mockResolvedValue({ items: [] });
 
