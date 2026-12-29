@@ -12,7 +12,16 @@ updates:
     directory: "/backend"
     schedule:
       interval: "weekly"
+    groups:
+      nestjs:
+        patterns:
+          - "@nestjs/*"
+          - "nestjs-*"
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
       interval: "weekly"
+    groups:
+      angular:
+        patterns:
+          - "@angular/*"

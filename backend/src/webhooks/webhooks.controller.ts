@@ -8,10 +8,16 @@ import {
   Body,
   UseGuards,
   Request,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { WebhooksService } from './webhooks.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CreateWebhookDto, UpdateWebhookDto } from './dto/webhooks.dto';
+
+// Each test makes the server send up to three requests to a user-chosen URL.
+const TEST_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
 
 @UseGuards(JwtAuthGuard)
 @Controller('webhooks')
@@ -26,6 +32,18 @@ export class WebhooksController {
   @Get()
   async getWebhooks(@Request() req: any) {
     return this.webhooksService.findAll(req.user.id);
+  }
+
+  @Throttle(TEST_THROTTLE)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Post(':id/test')
+  async testWebhook(@Request() req: any, @Param('id') id: string) {
+    return this.webhooksService.sendTest(req.user.id, id);
+  }
+
+  @Get(':id/deliveries')
+  async getDeliveries(@Request() req: any, @Param('id') id: string) {
+    return this.webhooksService.findDeliveries(req.user.id, id);
   }
 
   @Put(':id')

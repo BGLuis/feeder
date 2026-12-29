@@ -43,5 +43,8 @@ export const envValidationSchema = Joi.object({
   // CSV of hostnames that bypass the SSRF guard (dev convenience, e.g. "localhost,mysql").
   SSRF_ALLOWED_HOSTS: Joi.string().allow('').default(''),
 
+  // Unsaved articles older than this are deleted daily; 0 turns it off.
+  ARTICLE_RETENTION_DAYS: Joi.number().integer().min(0).max(36500).default(90),
+
   ENABLE_SWAGGER: Joi.boolean().default(true),
 }).unknown(true);

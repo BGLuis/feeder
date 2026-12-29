@@ -1,7 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe, TranslateService } from '@ngx-translate/core';
-import { AdminService, AdminOverview } from '../core/services/admin.service';
+import { AdminService, AdminOverview, FailingSource } from '../core/services/admin.service';
 import { ToastService } from '../core/services/toast.service';
 import { PageHeaderComponent } from '../ui/molecules/page-header.component';
 import { ButtonComponent } from '../ui/atoms/button.component';
@@ -235,6 +235,60 @@ import {
           </app-button>
         </div>
 
+        <!-- Failing Sources -->
+        <div class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-5 sm:p-6 mb-8">
+          <h3 class="text-heading-h3 font-medium text-text-primary">
+            {{ 'ADMIN.FAILING_TITLE' | translate }}
+          </h3>
+          <p class="text-body-sm text-text-secondary mt-1 mb-4">{{ 'ADMIN.FAILING_DESC' | translate }}</p>
+
+          @if (failingError()) {
+            <app-alert
+              tone="danger"
+              [title]="'ADMIN.FAILING_LOAD_ERROR' | translate"
+              [description]="failingError()!"
+            >
+              <div class="mt-3">
+                <app-button variant="secondary" size="sm" (click)="loadFailingSources()">
+                  {{ 'COMMON.RETRY' | translate }}
+                </app-button>
+              </div>
+            </app-alert>
+          } @else if (failingSources(); as sources) {
+            @for (source of sources; track source.id) {
+              <div
+                class="py-4 border-t border-border-subtle flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h4 class="font-medium text-text-primary break-words min-w-0">
+                      {{ source.isPrivate ? ('ADMIN.FAILING_PRIVATE' | translate) : source.name }}
+                    </h4>
+                    <app-badge [label]="source.type" tone="info"></app-badge>
+                  </div>
+                  @if (source.isPrivate) {
+                    <p class="text-xs font-mono text-text-tertiary break-all mt-1">{{ source.id }}</p>
+                    <p class="text-xs text-text-secondary mt-1">{{ 'ADMIN.FAILING_PRIVATE_HINT' | translate }}</p>
+                  } @else {
+                    <p class="text-xs font-mono text-text-tertiary break-all mt-1">{{ source.url }}</p>
+                    <p class="text-xs text-text-danger break-words mt-1">{{ source.lastError }}</p>
+                  }
+                </div>
+                <div class="flex flex-col sm:items-end gap-1 text-xs text-text-tertiary shrink-0">
+                  <span>{{ 'ADMIN.FAILING_LAST_ERROR' | translate: { time: formatDate(source.lastErrorAt) } }}</span>
+                  <span>{{ 'ADMIN.FAILING_MISSES' | translate: { count: source.consecutiveMisses } }}</span>
+                  <span>{{ 'FEED.NEXT_FETCH' | translate }}: {{ formatDate(source.nextFetchAt) }}</span>
+                  <span>{{ 'ADMIN.FAILING_SUBSCRIBERS' | translate: { count: source.subscriberCount } }}</span>
+                </div>
+              </div>
+            } @empty {
+              <p class="text-body-sm text-text-tertiary italic">{{ 'ADMIN.FAILING_EMPTY' | translate }}</p>
+            }
+          } @else {
+            <app-skeleton variant="row"></app-skeleton>
+          }
+        </div>
+
         <!-- Logs & Queue Section -->
         <div class="bg-bg-surface rounded-2xl shadow-elevation-1 border border-border-default p-6 sm:p-8">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between mb-6 gap-4">
@@ -274,6 +328,8 @@ export class AdminComponent implements OnInit {
   overview = signal<AdminOverview | null>(null);
   loading = signal(true);
   error = signal<string | null>(null);
+  failingSources = signal<FailingSource[] | null>(null);
+  failingError = signal<string | null>(null);
   isRefreshing = signal(false);
   isFetchingAll = signal(false);
   isPruning = signal(false);
@@ -283,6 +339,7 @@ export class AdminComponent implements OnInit {
   }
 
   async loadOverview() {
+    void this.loadFailingSources();
     this.isRefreshing.set(true);
     this.error.set(null);
     try {
@@ -294,6 +351,19 @@ export class AdminComponent implements OnInit {
       this.loading.set(false);
       this.isRefreshing.set(false);
     }
+  }
+
+  async loadFailingSources() {
+    this.failingError.set(null);
+    try {
+      this.failingSources.set(await this.adminService.getFailingSources());
+    } catch (err: any) {
+      this.failingError.set(err?.error?.message || err?.message || 'Failed to load failing sources');
+    }
+  }
+
+  formatDate(value: string | null): string {
+    return value ? new Date(value).toLocaleString() : '—';
   }
 
   async fetchAllSources() {

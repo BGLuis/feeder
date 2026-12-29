@@ -18,7 +18,7 @@ import { getFocusableElements, handleFocusTrap } from '../../core/utils/focus-tr
     @if (open()) {
       <div
         #modalBackdrop
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay backdrop-blur-[4px] modal-scrim-enter"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay backdrop-blur-xs modal-scrim-enter"
         (click)="onBackdropClick($event)"
         (keydown)="onKeydown($event)"
         role="dialog"

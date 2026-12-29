@@ -26,6 +26,19 @@ export interface AdminOverview {
   recentLogs: string[];
 }
 
+export interface FailingSource {
+  id: string;
+  name: string | null;
+  url: string | null;
+  type: string;
+  isPrivate: boolean;
+  lastError: string | null;
+  lastErrorAt: string | null;
+  consecutiveMisses: number;
+  nextFetchAt: string | null;
+  subscriberCount: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AdminService {
   private http = inject(HttpClient);
@@ -34,6 +47,10 @@ export class AdminService {
 
   getOverview(): Promise<AdminOverview> {
     return firstValueFrom(this.http.get<AdminOverview>(`${this.apiUrl}/overview`));
+  }
+
+  getFailingSources(): Promise<FailingSource[]> {
+    return firstValueFrom(this.http.get<FailingSource[]>(`${this.apiUrl}/sources/failing`));
   }
 
   fetchAll(): Promise<{ queuedCount: number }> {

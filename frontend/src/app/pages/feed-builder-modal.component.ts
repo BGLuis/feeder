@@ -68,7 +68,7 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
                 (click)="color.set(preset)"
                 [attr.aria-label]="'Select color ' + preset"
                 [attr.aria-pressed]="color() === preset"
-                class="w-7 h-7 rounded-full border-2 transition-transform focus-visible:outline-none focus-visible:shadow-focus-ring"
+                class="w-7 h-7 rounded-full border-2 transition-transform focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                 [style.backgroundColor]="preset"
                 [class]="
                   color() === preset ? 'border-text-primary scale-110' : 'border-transparent'
@@ -117,7 +117,7 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
                 [attr.aria-label]="opt.label"
                 [title]="opt.label + ' (' + opt.name + ')'"
                 (click)="icon.set(opt.name)"
-                class="h-9 rounded-lg flex items-center justify-center border transition-all focus-visible:outline-none focus-visible:shadow-focus-ring"
+                class="h-9 rounded-lg flex items-center justify-center border transition-all focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                 [class]="
                   icon() === opt.name
                     ? 'bg-bg-selected border-border-focus text-text-primary shadow-elevation-1'
@@ -191,7 +191,7 @@ const COLOR_PRESETS = ['#10B981', '#0EA5E9', '#F59E0B', '#EF4444', '#8B5CF6', '#
                 $event.preventDefault(); addCustomTag(newTagInput.value); tagSearch.set(''); newTagInput.value = ''
               "
               placeholder="Search existing tags or type new + Enter..."
-              class="flex-1 h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring"
+              class="flex-1 h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary placeholder:text-text-tertiary text-sm focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring"
             />
             <app-button
               variant="secondary"

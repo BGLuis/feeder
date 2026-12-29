@@ -35,7 +35,6 @@
     "SEARCH": "Search...",
     "REFRESH": "Refresh",
     "SYNC_NOW": "Sync now",
-    "HEALTHY": "Healthy",
     "ERROR": "Error",
     "RETRY": "Retry",
     "ERROR_LOADING_FEEDS": "Error loading sources",
@@ -99,7 +98,37 @@
     "OPEN_NEW_TAB": "Open articles in a new tab",
     "OPEN_NEW_TAB_DESC": "Open external article links in a separate browser tab.",
     "ADMIN_DESC": "Inspect background queues, system metrics, and operational logs.",
-    "OPEN_ADMIN": "Open Admin"
+    "OPEN_ADMIN": "Open Admin",
+    "OPML_TITLE": "Import & Export",
+    "OPML_EXPORT": "Export subscriptions",
+    "OPML_EXPORT_DESC": "Download your RSS feeds and their tags as an OPML file. It includes the addresses of your private feeds, so keep it safe.",
+    "OPML_EXPORT_BTN": "Export",
+    "OPML_EXPORT_ERROR": "Could not export your subscriptions.",
+    "OPML_OMITTED": "Sources left out because OPML only supports RSS feeds: {{count}}.",
+    "OPML_IMPORT": "Import subscriptions",
+    "OPML_IMPORT_DESC": "Choose an OPML file from another reader (up to 512 kB, 500 new feeds at a time). Folders become tags, and articles arrive gradually. If an address contains a secret token, add that feed by hand as private instead.",
+    "OPML_IMPORT_BTN": "Import",
+    "OPML_IMPORTING": "Importing...",
+    "OPML_IMPORT_DONE": "Imported: {{imported}}. Already subscribed: {{alreadySubscribed}}. Rejected: {{rejected}}.",
+    "OPML_REMAINING": "Feeds left: {{count}}. Import the same file again to continue.",
+    "OPML_REJECTED": "Rejected feeds",
+    "OPML_TOO_LARGE": "The file is too large. The maximum is 512 kB.",
+    "OPML_INVALID": "This file could not be imported.",
+    "OPML_IMPORT_ERROR": "The import did not finish and may still be running. Wait a few minutes and try again: feeds already imported are not duplicated.",
+    "ACCOUNT_ACCESS_TITLE": "Password & Account",
+    "ACCOUNT_LOAD_ERROR": "Failed to load your account.",
+    "CURRENT_PASSWORD": "Current password",
+    "NEW_PASSWORD": "New password",
+    "NEW_PASSWORD_HINT": "10 to 128 characters.",
+    "CHANGE_PASSWORD": "Change password",
+    "PASSWORD_CHANGED": "Password changed successfully.",
+    "PASSWORD_CHANGE_ERROR": "Failed to change password.",
+    "WRONG_PASSWORD": "Incorrect password. Please try again.",
+    "DELETE_ACCOUNT": "Delete account",
+    "DELETE_ACCOUNT_DESC": "Permanently remove your account and everything saved in it.",
+    "DELETE_ACCOUNT_WARNING": "Your subscriptions, saved articles, webhooks, alerts and passkeys will be erased. This cannot be undone.",
+    "DELETE_ACCOUNT_PASSKEY": "You will be asked to confirm with your passkey.",
+    "DELETE_ACCOUNT_ERROR": "Failed to delete account."
   },
   "SETUP": {
     "WELCOME": "Welcome to Feeder",
@@ -173,7 +202,10 @@
     "SYNCED_AGO": "Synced {{time}}",
     "FETCH_FAILED": "Fetch failed",
     "NEXT_FETCH": "Next fetch",
-    "CONSECUTIVE_MISSES": "{{count}} consecutive misses"
+    "WAITING": "Waiting",
+    "NEXT_RETRY": "Next retry",
+    "FAILED_AT": "Failed {{time}}",
+    "HIDDEN_CONFIG_HINT": "This source is shared, so its extraction settings are hidden. To change its URL or delivery mode, add the source again as private with your own settings."
   },
   "DASHBOARD": {
     "TITLE": "Overview",
@@ -276,9 +308,28 @@
     "UP_TO_DATE": "Timeline is up to date",
     "REFRESH_ERROR": "Could not refresh the timeline",
     "LOAD_MORE_ERROR": "Could not load more articles",
+    "SHORTCUTS_TITLE": "Keyboard shortcuts",
+    "SHORTCUT_NEXT": "Select the next article",
+    "SHORTCUT_PREVIOUS": "Select the previous article",
+    "SHORTCUT_OPEN": "Open the selected article",
+    "SHORTCUT_READ": "Mark as read or unread",
+    "SHORTCUT_SAVE": "Save or remove from saved",
+    "SHORTCUT_SEARCH": "Search articles",
+    "SHORTCUT_HELP": "Show this help",
     "CLUSTER_TITLE": "Clustered Story",
     "CLUSTER_SUBTITLE": "{{count}} articles covering this story",
-    "CLUSTER_ERROR": "Could not load clustered sources"
+    "CLUSTER_ERROR": "Could not load clustered sources",
+    "SEARCH_RESULTS": "Search results",
+    "MARK_ALL_READ": "Mark all as read",
+    "MARKED_ALL_READ": "Articles marked as read",
+    "MARK_ALL_READ_ERROR": "Could not mark everything as read"
+  },
+  "DISCOVER": {
+    "SEARCHING": "Looking for feeds…",
+    "FOUND": "Feeds found",
+    "NOT_FOUND": "No feed found",
+    "FAILED": "Could not look for feeds",
+    "PICK": "Subscribe to a feed found on this page"
   },
   "WEBHOOKS": {
     "TITLE": "Webhooks Configuration",
@@ -304,7 +355,15 @@
     "DELETED": "Webhook removed",
     "DELETE_TITLE": "Delete Webhook",
     "DELETE_CONFIRM": "Are you sure you want to delete this webhook? This action cannot be undone.",
-    "DELETE_ERROR": "Could not delete webhook"
+    "DELETE_ERROR": "Could not delete webhook",
+    "TEST": "Send test",
+    "TEST_QUEUED": "Test queued. The result will show up here.",
+    "TEST_ERROR": "Could not send the test",
+    "DELIVERIES": "Recent deliveries",
+    "DELIVERIES_EMPTY_TITLE": "No deliveries yet",
+    "DELIVERIES_EMPTY_DESC": "Send a test or wait for the next article. New deliveries show up here on their own.",
+    "DELIVERIES_ERROR": "Could not load the deliveries. Trying again...",
+    "NO_RESPONSE": "No response"
   },
   "ADMIN": {
     "TITLE": "System Administration",
@@ -334,6 +393,15 @@
     "LOGS_TITLE": "System Logs & Queue",
     "LOGS_SUBTITLE": "Live operational events stream",
     "REFRESH_LOGS": "Refresh Logs",
-    "NO_LOGS": "No recent log entries."
+    "NO_LOGS": "No recent log entries.",
+    "FAILING_TITLE": "Failing sources",
+    "FAILING_DESC": "Sources whose last fetch failed, limited to the 50 latest failures. They leave this list after a successful fetch.",
+    "FAILING_EMPTY": "No source is failing right now.",
+    "FAILING_LOAD_ERROR": "Failed to load failing sources",
+    "FAILING_PRIVATE": "Private source",
+    "FAILING_PRIVATE_HINT": "Name, address and error are visible only to its owner.",
+    "FAILING_SUBSCRIBERS": "Subscribers: {{count}}",
+    "FAILING_LAST_ERROR": "Last error: {{time}}",
+    "FAILING_MISSES": "Fetches in a row without new articles: {{count}}"
   }
 }

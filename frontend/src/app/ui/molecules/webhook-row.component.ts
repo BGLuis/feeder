@@ -1,14 +1,24 @@
 import { Component, computed, input, output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TranslatePipe } from '@ngx-translate/core';
-import { LucideWebhook, LucidePencil, LucideTrash2 } from '@lucide/angular';
+import { LucideWebhook, LucideHistory, LucidePencil, LucideSend, LucideTrash2 } from '@lucide/angular';
 import { BadgeComponent } from '../atoms/badge.component';
 import { ToggleComponent } from '../atoms/toggle.component';
 
 @Component({
   selector: 'app-webhook-row',
   standalone: true,
-  imports: [CommonModule, TranslatePipe, LucideWebhook, LucidePencil, LucideTrash2, BadgeComponent, ToggleComponent],
+  imports: [
+    CommonModule,
+    TranslatePipe,
+    LucideWebhook,
+    LucideHistory,
+    LucidePencil,
+    LucideSend,
+    LucideTrash2,
+    BadgeComponent,
+    ToggleComponent,
+  ],
   template: `
     <div
       class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 rounded-2xl border border-border-default bg-bg-surface hover:border-border-strong transition-all"
@@ -67,6 +77,27 @@ import { ToggleComponent } from '../atoms/toggle.component';
 
         <button
           type="button"
+          (click)="test.emit()"
+          [attr.aria-disabled]="testing()"
+          class="p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+          [title]="'WEBHOOKS.TEST' | translate"
+          [attr.aria-label]="'WEBHOOKS.TEST' | translate"
+        >
+          <svg lucideSend class="w-4 h-4"></svg>
+        </button>
+
+        <button
+          type="button"
+          (click)="showDeliveries.emit()"
+          class="p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors"
+          [title]="'WEBHOOKS.DELIVERIES' | translate"
+          [attr.aria-label]="'WEBHOOKS.DELIVERIES' | translate"
+        >
+          <svg lucideHistory class="w-4 h-4"></svg>
+        </button>
+
+        <button
+          type="button"
           (click)="edit.emit(webhook())"
           class="p-2 rounded-full text-icon-tertiary hover:text-icon-primary hover:bg-bg-muted transition-colors"
           [title]="'COMMON.EDIT' | translate"
@@ -90,8 +121,11 @@ import { ToggleComponent } from '../atoms/toggle.component';
 })
 export class WebhookRowComponent {
   webhook = input.required<any>();
+  testing = input<boolean>(false);
 
   toggleActive = output<boolean>();
+  test = output<void>();
+  showDeliveries = output<void>();
   edit = output<any>();
   delete = output<any>();
 

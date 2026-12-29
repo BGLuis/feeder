@@ -9,6 +9,7 @@ import {
   ArticleFeedback,
   UserArticleState,
 } from '../feeds/entities/user-article-state.entity';
+import { toSourceResponse } from '../feeds/source-response.helper';
 import {
   classifyArticle,
   LabeledArticleSample,
@@ -373,7 +374,10 @@ export class IntelligenceService {
         distinctSourceNames.length > 0
           ? distinctSourceNames
           : cluster.sourceNames,
-      articles: distinctSourceArticles,
+      articles: distinctSourceArticles.map((article) => ({
+        ...article,
+        source: toSourceResponse(article.source),
+      })),
     };
   }
 

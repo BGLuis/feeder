@@ -5,6 +5,7 @@ import {
   cosineSimilarity,
   stripHtml,
   tokenizeWords,
+  vectorNorm,
 } from './text-utils';
 
 export interface ClusterCandidate {
@@ -237,12 +238,16 @@ export function matchArticleToCluster(
 export function selectRepresentativeArticle(
   articles: ClusterCandidate[],
 ): ClusterCandidate {
-  return [...articles].sort((a, b) => {
-    const contentDiff =
-      stripHtml(b.content).length - stripHtml(a.content).length;
-    if (contentDiff !== 0) return contentDiff;
-    return a.publishedAt.getTime() - b.publishedAt.getTime();
-  })[0];
+  const ranked = articles.map((article) => ({
+    article,
+    length: stripHtml(article.content).length,
+  }));
+  ranked.sort(
+    (a, b) =>
+      b.length - a.length ||
+      a.article.publishedAt.getTime() - b.article.publishedAt.getTime(),
+  );
+  return ranked[0].article;
 }
 
 export function deriveTopicLabel(articles: { title: string }[]): string {
@@ -265,9 +270,10 @@ export function deriveTopicLabel(articles: { title: string }[]): string {
   // Pick the title with highest similarity to the centroid title vector
   let bestTitle = articles[0].title;
   let bestScore = -1;
+  const centroidNorm = vectorNorm(avgVec);
   for (let i = 0; i < articles.length; i++) {
     const vec = computeTfIdfVector(tokenLists[i], idf);
-    const score = cosineSimilarity(vec, avgVec);
+    const score = cosineSimilarity(vec, avgVec, centroidNorm);
     if (score > bestScore) {
       bestScore = score;
       bestTitle = articles[i].title;

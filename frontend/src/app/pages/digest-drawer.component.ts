@@ -27,7 +27,7 @@ export interface DigestBatchItem {
   template: `
     @if (open() && article(); as digest) {
       <div
-        class="fixed inset-0 z-50 flex justify-end bg-bg-overlay backdrop-blur-[4px] modal-scrim-enter"
+        class="fixed inset-0 z-50 flex justify-end bg-bg-overlay backdrop-blur-xs modal-scrim-enter"
         (click)="onClose()"
         role="dialog"
         aria-modal="true"

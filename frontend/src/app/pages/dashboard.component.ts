@@ -325,7 +325,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
           </app-empty-state>
         } @else {
           <div
-            class="rounded-2xl border border-border-default bg-bg-surface overflow-hidden shadow-elevation-1 divide-y divide-border-subtle"
+            class="@container rounded-2xl border border-border-default bg-bg-surface overflow-hidden shadow-elevation-1 divide-y divide-border-subtle"
           >
             @for (feed of filteredFeeds(); track feed.id || feed.source?.url) {
               <app-subscription-row
@@ -404,7 +404,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
               "
               (blur)="addEditTag(editTagsInput.value); editTagsInput.value = ''; editTagSearch.set('')"
               [placeholder]="'DASHBOARD.ADD_TAG_PLACEHOLDER' | translate"
-              class="flex-1 min-w-[100px] bg-transparent border-none focus:outline-none text-text-primary placeholder:text-text-tertiary text-sm px-1 py-0.5"
+              class="flex-1 min-w-[100px] bg-transparent border-none focus:outline-hidden text-text-primary placeholder:text-text-tertiary text-sm px-1 py-0.5"
             />
           </div>
           @if (filteredEditSuggestedTags().length > 0) {
@@ -447,7 +447,14 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
             [templates]="selectorTemplates"
             (codeChange)="tempSelectorsJson = $event"
           ></app-code-editor>
-          <p class="text-xs text-text-tertiary">{{ 'DASHBOARD.SELECTORS_HINT' | translate }}</p>
+          <p class="text-xs text-text-tertiary">
+            {{
+              (editingFeed()?.source?.hasHiddenConfig
+                ? 'FEED.HIDDEN_CONFIG_HINT'
+                : 'DASHBOARD.SELECTORS_HINT'
+              ) | translate
+            }}
+          </p>
         </div>
 
         <!-- Delivery Mode & Pause -->
@@ -460,7 +467,7 @@ import { TranslatePipe, TranslateService } from '@ngx-translate/core';
               id="edit-feed-delivery-mode"
               [value]="editDeliveryMode()"
               (change)="onEditDeliveryModeChange($event)"
-              class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-none focus:border-border-focus focus:shadow-focus-ring transition-colors"
+              class="w-full h-10 px-3 bg-bg-field border border-border-default rounded-lg text-text-primary text-sm focus:outline-hidden focus:border-border-focus focus:shadow-focus-ring transition-colors"
             >
               <option value="INDIVIDUAL">{{ 'DASHBOARD.DELIVERY_INDIVIDUAL' | translate }}</option>
               <option value="DIGEST">{{ 'DASHBOARD.DELIVERY_DIGEST' | translate }}</option>
@@ -780,17 +787,22 @@ export class DashboardComponent implements OnInit {
       selectorsObj = null;
     }
 
+    // Any source field in the request makes the API replace a shared source with
+    // a private copy, so only the ones the user changed are sent.
+    const changed = <T>(value: T, original: T) => (value === original ? undefined : value);
+
     this.isSaving.set(true);
     try {
       const tagsArray = this.editCurrentTags();
       await this.feedsService.updateSubscription(feed.id!, {
         customName: newName,
         tags: tagsArray.length > 0 ? tagsArray : ['default'],
-        url: newUrl,
-        selectors: selectorsObj,
+        url: changed(newUrl, feed.source?.url),
+        selectors:
+          newSelectorsStr.trim() === this.getSelectorsJson(feed) ? undefined : selectorsObj,
         isPaused: this.editIsPaused(),
         hideFromTimeline: this.editHideFromTimeline(),
-        deliveryMode: this.editDeliveryMode(),
+        deliveryMode: changed(this.editDeliveryMode(), feed.source?.deliveryMode || 'INDIVIDUAL'),
       });
       await this.loadFeeds();
       this.closeEditModal();

@@ -13,7 +13,7 @@ import {
   imports: [LucideCheck, LucideCircleAlert, LucideInfo, LucideX],
   template: `
     <div
-      class="pointer-events-none fixed inset-x-0 bottom-16 md:bottom-0 z-[100] flex flex-col items-center gap-2 p-4 sm:inset-x-auto sm:right-0 sm:items-end sm:p-6"
+      class="pointer-events-none fixed inset-x-0 bottom-16 md:bottom-0 z-100 flex flex-col items-center gap-2 p-4 sm:inset-x-auto sm:right-0 sm:items-end sm:p-6"
       aria-live="polite"
     >
       @for (toast of toasts(); track toast.id) {

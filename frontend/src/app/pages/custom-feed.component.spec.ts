@@ -132,6 +132,22 @@ describe('CustomFeedComponent & DigestDrawerComponent', () => {
     expect(feedsServiceMock.sendFeedback).toHaveBeenCalledWith('art-1', 'RELEVANT');
   });
 
+  it('opening an article marks it read, and keeps an already read one read', async () => {
+    const fixture = TestBed.createComponent(CustomFeedComponent);
+    fixture.detectChanges();
+    await fixture.componentInstance.loadFeedAndArticles();
+    fixture.detectChanges();
+
+    const title = fixture.nativeElement.querySelector('app-article-card h2 a') as HTMLElement;
+    title.addEventListener('click', (e) => e.preventDefault());
+    for (let i = 0; i < 2; i++) {
+      title.click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(feedsServiceMock.markRead).toHaveBeenLastCalledWith('art-1', true);
+    }
+  });
+
   it('filters digest items and emits markAllRead in DigestDrawerComponent', () => {
     const drawerFixture = TestBed.createComponent(DigestDrawerComponent);
     const drawer = drawerFixture.componentInstance;

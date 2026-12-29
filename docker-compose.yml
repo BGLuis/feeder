@@ -70,6 +70,7 @@ services:
       - SSRF_ALLOWED_HOSTS=${SSRF_ALLOWED_HOSTS:-}
       - RP_ID=${RP_ID:-localhost}
       - ORIGIN=${ORIGIN:-http://localhost:4200}
+      - ARTICLE_RETENTION_DAYS=${ARTICLE_RETENTION_DAYS:-90}
       - NODE_OPTIONS=--max-old-space-size=3072
     depends_on:
       mysql:

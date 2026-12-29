@@ -7,6 +7,8 @@ import { Repository } from 'typeorm';
 import { Source } from './entities/source.entity';
 
 export const DEFAULT_SCHEDULER_BATCH_SIZE = 100;
+// 15 seconds spacing between jobs to prevent spikes
+export const FETCH_SPACING_MS = 15000;
 
 @Injectable()
 export class FeedsScheduler {
@@ -48,9 +50,6 @@ export class FeedsScheduler {
 
     this.logger.log(`Found ${sourcesToFetch.length} feeds to schedule.`);
 
-    // 15 seconds spacing between jobs to prevent spikes
-    const SPACING_MS = 15000;
-
     for (let i = 0; i < sourcesToFetch.length; i++) {
       const source = sourcesToFetch[i];
       const jobId = `sched:fetch:${source.id}`;
@@ -70,10 +69,10 @@ export class FeedsScheduler {
       await this.scraperQueue.add(
         'fetch',
         { url: source.url, sourceId: source.id },
-        { delay: i * SPACING_MS, jobId },
+        { delay: i * FETCH_SPACING_MS, jobId },
       );
       this.logger.log(
-        `Queued source ${source.id} (${source.url}) with delay ${i * SPACING_MS}ms`,
+        `Queued source ${source.id} (${source.url}) with delay ${i * FETCH_SPACING_MS}ms`,
       );
     }
   }

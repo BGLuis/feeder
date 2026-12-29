@@ -113,7 +113,7 @@ describe('V2 Domain Services', () => {
     expect((await pReset).reset).toBe(true);
   });
 
-  it('AdminService fetches overview, triggers fetch-all, and prunes dormant sources', async () => {
+  it('AdminService fetches overview and failing sources, triggers fetch-all, and prunes dormant sources', async () => {
     const pOv = admin.getOverview();
     const rOv = httpTesting.expectOne('/api/admin/overview');
     rOv.flush({
@@ -131,6 +131,12 @@ describe('V2 Domain Services', () => {
       recentLogs: ['INFO ready'],
     });
     expect((await pOv).dormantSourcesCount).toBe(2);
+
+    const pFailing = admin.getFailingSources();
+    const rFailing = httpTesting.expectOne('/api/admin/sources/failing');
+    expect(rFailing.request.method).toBe('GET');
+    rFailing.flush([{ id: 'src-1' }]);
+    expect((await pFailing)[0].id).toBe('src-1');
 
     const pFetch = admin.fetchAll();
     const rFetch = httpTesting.expectOne('/api/admin/fetch-all');

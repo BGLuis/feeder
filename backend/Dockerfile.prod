@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM mcr.microsoft.com/playwright:v1.61.1-jammy AS builder
+FROM mcr.microsoft.com/playwright:v1.66.1-jammy AS builder
 
 WORKDIR /usr/src/app
 
@@ -13,7 +13,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # Stage 2: Production
-FROM mcr.microsoft.com/playwright:v1.61.1-jammy AS production
+FROM mcr.microsoft.com/playwright:v1.66.1-jammy AS production
 
 # Install jemalloc for memory management
 RUN apt-get update && apt-get install -y libjemalloc2 procps && rm -rf /var/lib/apt/lists/*

@@ -1,3 +1,5 @@
+import { removeElements, replaceTags } from '../../common/html/tags';
+
 export const STOPWORDS_EN = new Set([
   'a',
   'about',
@@ -434,13 +436,15 @@ const HTML_ENTITIES: Record<string, string> = {
   '&nbsp;': ' ',
 };
 
+const BLOCK_TAG = /^<\/?(?:p|div|br|li|h[1-6]|blockquote|tr)/i;
+
 export function stripHtml(input?: string | null): string {
   if (!input) return '';
-  return input
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<\/?(p|div|br|li|h[1-6]|blockquote|tr)[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+  const html = removeElements(input, ['script', 'style'], ' ');
+  return replaceTags(html, (tag) => {
+    if (tag === '<>') return tag;
+    return BLOCK_TAG.test(tag) ? '\n' : ' ';
+  })
     .replace(/&(amp|lt|gt|quot|apos|nbsp|#39);/gi, (m) => {
       return HTML_ENTITIES[m.toLowerCase()] ?? ' ';
     })
@@ -517,22 +521,23 @@ export function computeTfIdfVector(
   return vec;
 }
 
+export function vectorNorm(vec: Map<string, number>): number {
+  let sum = 0;
+  for (const value of vec.values()) {
+    sum += value * value;
+  }
+  return Math.sqrt(sum);
+}
+
 export function cosineSimilarity(
   vecA: Map<string, number>,
   vecB: Map<string, number>,
+  normB = vectorNorm(vecB),
 ): number {
   if (vecA.size === 0 || vecB.size === 0) return 0;
 
   let dot = 0;
-  let normA = 0;
-  let normB = 0;
-
-  for (const valA of vecA.values()) {
-    normA += valA * valA;
-  }
-  for (const valB of vecB.values()) {
-    normB += valB * valB;
-  }
+  const normA = vectorNorm(vecA);
   if (normA === 0 || normB === 0) return 0;
 
   // Iterate over smaller map for dot product
@@ -545,5 +550,5 @@ export function cosineSimilarity(
     }
   }
 
-  return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+  return dot / (normA * normB);
 }

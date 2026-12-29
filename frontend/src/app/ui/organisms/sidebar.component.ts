@@ -105,7 +105,7 @@ import { NotificationDrawerComponent } from '../molecules/notification-drawer.co
           <button
             type="button"
             (click)="toggle()"
-            class="press w-7 h-7 rounded-full flex items-center justify-center text-icon-secondary hover:text-icon-primary hover:bg-bg-hover transition-colors focus:outline-none focus:shadow-focus-ring"
+            class="press w-7 h-7 rounded-full flex items-center justify-center text-icon-secondary hover:text-icon-primary hover:bg-bg-hover transition-colors focus:outline-hidden focus:shadow-focus-ring"
             [title]="isExpanded ? ('NAV.COLLAPSE_SIDEBAR' | translate) : ('NAV.EXPAND_SIDEBAR' | translate)"
             [attr.aria-label]="isExpanded ? ('NAV.COLLAPSE_SIDEBAR' | translate) : ('NAV.EXPAND_SIDEBAR' | translate)"
           >

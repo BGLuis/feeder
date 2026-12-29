@@ -11,6 +11,8 @@ import { randomUUID } from 'crypto';
 // Body keys that must never reach the logs.
 const SENSITIVE_BODY_KEYS = new Set([
   'password',
+  'current',
+  'next',
   'secret',
   'token',
   'apikey',
@@ -33,7 +35,7 @@ const SAFE_HEADERS = new Set([
   'x-correlation-id',
 ]);
 
-function redactBody(body: unknown): unknown {
+export function redactBody(body: unknown): unknown {
   if (!body || typeof body !== 'object') return body;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(body as Record<string, unknown>)) {

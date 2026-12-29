@@ -7,6 +7,10 @@ const OPEN_NEW_TAB_KEY = 'feeder_open_in_new_tab';
 const AUTO_SUMMARIZE_KEY = 'feeder_auto_summarize';
 const HIDE_CLICKBAIT_KEY = 'feeder_hide_clickbait';
 
+// --color-bg-canvas of tokens.css in each theme. The browser needs the literal
+// value: a meta tag cannot use a CSS variable.
+const THEME_COLOR = { light: '#FAFAFA', dark: '#09090B' };
+
 @Injectable({
   providedIn: 'root',
 })
@@ -104,6 +108,9 @@ export class ThemeService {
       } else {
         document.documentElement.classList.remove('dark');
       }
+      document
+        .querySelector('meta[name="theme-color"]')
+        ?.setAttribute('content', dark ? THEME_COLOR.dark : THEME_COLOR.light);
     }
   }
 

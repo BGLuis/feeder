@@ -39,7 +39,7 @@ export interface CodeTemplate {
               <button
                 type="button"
                 (click)="applyTemplateByIndex(i)"
-                class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:shadow-focus-ring"
+                class="px-2.5 py-1 rounded-md text-xs font-medium transition-colors focus-visible:outline-hidden focus-visible:shadow-focus-ring"
                 [class]="
                   selectedTemplateIndex === i
                     ? 'bg-bg-selected text-text-primary'

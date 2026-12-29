@@ -20,6 +20,7 @@ describe('SettingsComponent', () => {
     listPasskeys: ReturnType<typeof vi.fn>;
     registerPasskey: ReturnType<typeof vi.fn>;
     deletePasskey: ReturnType<typeof vi.fn>;
+    getProfile: ReturnType<typeof vi.fn>;
   };
 
   beforeAll(() => {
@@ -51,6 +52,7 @@ describe('SettingsComponent', () => {
       listPasskeys: vi.fn().mockResolvedValue([]),
       registerPasskey: vi.fn().mockResolvedValue({ verified: true }),
       deletePasskey: vi.fn().mockResolvedValue({ deleted: true }),
+      getProfile: vi.fn().mockResolvedValue({ email: 'test@example.com', hasPassword: true }),
     };
 
     await TestBed.configureTestingModule({
@@ -104,6 +106,14 @@ describe('SettingsComponent', () => {
     const emailInput = fixture.nativeElement.querySelector('#settings-email') as HTMLInputElement;
     expect(emailInput).toBeTruthy();
     expect(emailInput.value).toBe('test@example.com');
+  });
+
+  it('offers the OPML import and export', () => {
+    const fixture = TestBed.createComponent(SettingsComponent);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('[data-testid="opml-export"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="opml-import"]')).toBeTruthy();
   });
 
   it('does not render the removed Advanced Configuration JSON editor', () => {

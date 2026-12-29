@@ -44,6 +44,31 @@ describe('FeedsService', () => {
     }
   });
 
+  it('should discover the feeds of a URL', async () => {
+    const promise = service.discoverFeeds('https://example.com');
+
+    const req = httpTesting.expectOne('/api/feeds/discover');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ url: 'https://example.com' });
+    req.flush([{ url: 'https://example.com/feed.xml' }]);
+
+    expect(await promise).toEqual([{ url: 'https://example.com/feed.xml' }]);
+  });
+
+  it('should give up on a discovery the API never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const outcome = service.discoverFeeds('https://example.com').catch((err) => err.name);
+      const req = httpTesting.expectOne('/api/feeds/discover');
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(await outcome).toBe('TimeoutError');
+      expect(req.cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should fetch stats and update stats signal', async () => {
     const mockStats = {
       unreadCount: 12,
@@ -83,6 +108,31 @@ describe('FeedsService', () => {
     expect(r3.request.body).toEqual({ feedback: 'RELEVANT' });
     r3.flush({ articleId: 'a1', isRead: true, isSaved: true, feedback: 'RELEVANT' });
     await p3;
+  });
+
+  it('refreshes the stats once after a burst of read/saved changes', async () => {
+    vi.useFakeTimers();
+    try {
+      const changes = [
+        service.markRead('a1', true),
+        service.toggleSaved('a2', true),
+        service.markAllRead({ tag: 'tech', before: '2026-01-02T00:00:00.000Z' }),
+      ];
+      httpTesting.expectOne('/api/feeds/articles/a1/read').flush({});
+      httpTesting.expectOne('/api/feeds/articles/a2/save').flush({});
+      const markAll = httpTesting.expectOne('/api/feeds/articles/mark-read');
+      expect(markAll.request.body).toEqual({ tag: 'tech', before: '2026-01-02T00:00:00.000Z' });
+      markAll.flush({ success: true });
+      await Promise.all(changes);
+
+      httpTesting.expectNone('/api/feeds/stats');
+      await vi.advanceTimersByTimeAsync(500);
+      httpTesting.expectOne('/api/feeds/stats').flush({ unreadCount: 7 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service.stats()?.unreadCount).toBe(7);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('should support testSource and custom feeds CRUD + notifications', async () => {

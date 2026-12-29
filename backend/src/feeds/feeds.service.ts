@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   Injectable,
@@ -30,8 +31,10 @@ import { SsrfBlockedError } from '../common/net/ssrf-guard';
 import {
   ApiConfigDto,
   CreateCustomFeedDto,
+  ImportArticleStatesDto,
   ListArticlesQueryDto,
   ListNotificationsQueryDto,
+  MarkArticlesReadDto,
   SubscribeDto,
   TestSourceDto,
   UpdateCustomFeedDto,
@@ -39,6 +42,13 @@ import {
 } from './dto/feeds.dto';
 import { runTestSource, TestSourceResult } from './source-preview.helper';
 import { FaviconAsset, fetchSiteFavicon } from './favicon.helper';
+import {
+  hasHiddenConfig,
+  toSourceResponse,
+  toSubscriptionResponse,
+} from './source-response.helper';
+import { DiscoveredFeed, discoverFeeds } from './feed-discovery.helper';
+import { fullTextWords } from './article-search.helper';
 
 @Injectable()
 export class FeedsService {
@@ -59,7 +69,11 @@ export class FeedsService {
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
-  async subscribe(userId: string, data: SubscribeDto) {
+  async subscribe(
+    userId: string,
+    data: SubscribeDto,
+    nextFetchDelay?: () => number,
+  ) {
     const resolvedName = data.name?.trim() || this.deriveSourceName(data.url);
     const resolvedType = this.resolveSourceType(data);
     const preparedApiConfig = this.prepareApiConfig(data.apiConfig);
@@ -74,6 +88,11 @@ export class FeedsService {
       });
     }
 
+    // A fetch that finds nothing new counts as a miss and pushes the next one
+    // back for every subscriber, so a bulk import leaves known feeds alone.
+    const needsFetch = !nextFetchDelay || !source?.lastFetchAt;
+    const fetchDelayMs = needsFetch ? nextFetchDelay?.() : undefined;
+
     if (!source) {
       source = new Source();
       source.url = data.url;
@@ -83,6 +102,11 @@ export class FeedsService {
       source.deliveryMode = data.deliveryMode ?? DeliveryMode.INDIVIDUAL;
       source.selectors = data.selectors ?? null;
       source.apiConfig = preparedApiConfig;
+      if (fetchDelayMs !== undefined) {
+        // The scheduler takes sources without a date first: a bulk import would
+        // fill its batches for hours and hold back the feeds of everyone else.
+        source.nextFetchAt = new Date(Date.now() + fetchDelayMs);
+      }
       await this.sourceRepository.save(source);
     }
 
@@ -123,16 +147,19 @@ export class FeedsService {
       throw err;
     }
 
-    await this.enqueueFetch(source, encryptedState);
+    if (needsFetch) {
+      await this.enqueueFetch(source, encryptedState, fetchDelayMs);
+    }
 
-    return saved;
+    return toSubscriptionResponse(saved);
   }
 
   async findAll(userId: string) {
-    return this.subscriptionRepository.find({
+    const subscriptions = await this.subscriptionRepository.find({
       where: { user: { id: userId } },
       relations: { source: true },
     });
+    return subscriptions.map(toSubscriptionResponse);
   }
 
   async getStats(userId: string) {
@@ -163,23 +190,7 @@ export class FeedsService {
       };
     }
 
-    const perSourceRows = await this.articleRepository
-      .createQueryBuilder('article')
-      .select('source.id', 'sourceId')
-      .addSelect('COUNT(article.id)', 'totalCount')
-      .addSelect(
-        'SUM(CASE WHEN uas.isRead IS NULL OR uas.isRead = false THEN 1 ELSE 0 END)',
-        'unreadCount',
-      )
-      .innerJoin('article.source', 'source')
-      .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
-      .where('source.id IN (:...sourceIds)', { sourceIds })
-      .groupBy('source.id')
-      .getRawMany<{
-        sourceId: string;
-        totalCount: string;
-        unreadCount: string;
-      }>();
+    const countsBySource = await this.countArticlesBySource(userId, sourceIds);
 
     const visibleTimelineSourceIds = new Set(
       subscriptions
@@ -187,13 +198,9 @@ export class FeedsService {
         .map((s) => s.source?.id)
         .filter(Boolean),
     );
-    const countsBySource = new Map<string, { total: number; unread: number }>();
     let unreadCount = 0;
-    for (const row of perSourceRows) {
-      const total = Number(row.totalCount ?? 0);
-      const unread = Number(row.unreadCount ?? 0);
-      countsBySource.set(row.sourceId, { total, unread });
-      if (visibleTimelineSourceIds.has(row.sourceId)) {
+    for (const [sourceId, { unread }] of countsBySource) {
+      if (visibleTimelineSourceIds.has(sourceId)) {
         unreadCount += unread;
       }
     }
@@ -218,7 +225,7 @@ export class FeedsService {
           const stats = countsBySource.get(srcId);
           if (stats) {
             count += stats.total;
-            tagUnread += stats.unread;
+            if (visibleTimelineSourceIds.has(srcId)) tagUnread += stats.unread;
           }
         }
         return { tag, count, unreadCount: tagUnread };
@@ -232,6 +239,79 @@ export class FeedsService {
       tagsCount: perTagCounts.length,
       perTagCounts,
     };
+  }
+
+  async getUnreadCounts(userId: string) {
+    const subscriptions = await this.subscriptionRepository.find({
+      where: { user: { id: userId } },
+      relations: { source: true },
+    });
+    if (subscriptions.length === 0) return [];
+
+    const countsBySource = await this.countArticlesBySource(
+      userId,
+      subscriptions.map((s) => s.source.id),
+    );
+    return subscriptions.map((s) => ({
+      subscriptionId: s.id,
+      sourceId: s.source.id,
+      unreadCount: countsBySource.get(s.source.id)?.unread ?? 0,
+    }));
+  }
+
+  /**
+   * Without a sourceId, feeds hidden from the timeline are left alone: the user
+   * cannot see there what would be marked.
+   */
+  async markArticlesRead(userId: string, dto: MarkArticlesReadDto) {
+    const tag = dto.tag?.trim();
+    const conditions: string[] = [];
+    const params: unknown[] = [userId, userId, dto.before];
+
+    if (dto.sourceId) {
+      conditions.push('AND subscription.sourceId = ?');
+      params.push(dto.sourceId);
+    } else {
+      conditions.push('AND subscription.hideFromTimeline = 0');
+    }
+    if (tag) {
+      conditions.push('AND FIND_IN_SET(?, subscription.tags) > 0');
+      params.push(tag);
+    }
+
+    await this.userArticleStateRepository.query(
+      `INSERT INTO user_article_state (id, userId, articleId, isRead)
+       SELECT UUID(), ?, article.id, 1
+       FROM subscription
+       JOIN article ON article.sourceId = subscription.sourceId
+       LEFT JOIN user_article_state state
+         ON state.articleId = article.id AND state.userId = subscription.userId
+       WHERE subscription.userId = ?
+         AND (state.id IS NULL OR state.isRead = 0)
+         AND (article.publishedAt IS NULL OR article.publishedAt <= ?)
+         ${conditions.join(' ')}
+       ON DUPLICATE KEY UPDATE isRead = 1`,
+      params,
+    );
+    return { success: true };
+  }
+
+  async importArticleStates(userId: string, dto: ImportArticleStatesDto) {
+    // The extra '' matches no article and keeps IN () valid for an empty list.
+    const readIds = ['', ...dto.readIds];
+    const savedIds = ['', ...dto.savedIds];
+    await this.userArticleStateRepository.query(
+      `INSERT INTO user_article_state (id, userId, articleId, isRead, isSaved)
+       SELECT UUID(), ?, article.id, article.id IN (?), article.id IN (?)
+       FROM subscription
+       JOIN article ON article.sourceId = subscription.sourceId
+       WHERE subscription.userId = ? AND article.id IN (?)
+       ON DUPLICATE KEY UPDATE
+         isRead = user_article_state.isRead OR VALUES(isRead),
+         isSaved = user_article_state.isSaved OR VALUES(isSaved)`,
+      [userId, readIds, savedIds, userId, [...readIds, ...savedIds]],
+    );
+    return { success: true };
   }
 
   async setArticleRead(userId: string, articleId: string, isRead: boolean) {
@@ -303,9 +383,20 @@ export class FeedsService {
       .leftJoinAndSelect('article.userStates', 'uas', 'uas.user = :userId', {
         userId,
       })
-      .where('source.id IN (:...sourceIds)', { sourceIds });
+      .where('source.id IN (:...sourceIds)', { sourceIds })
+      .orderBy('article.publishedAt', 'DESC');
 
-    if (search) {
+    const searchWords = search ? fullTextWords(search) : '';
+    if (searchWords) {
+      const relevance =
+        'MATCH(article.title, article.content) AGAINST (:searchWords IN NATURAL LANGUAGE MODE)';
+      articleQuery
+        .andWhere(relevance, { searchWords })
+        .addSelect(relevance, 'relevance')
+        .orderBy('relevance', 'DESC')
+        .addOrderBy('article.publishedAt', 'DESC')
+        .addOrderBy('article.id', 'ASC');
+    } else if (search) {
       articleQuery.andWhere(
         '(LOWER(article.title) LIKE LOWER(:search) OR LOWER(article.content) LIKE LOWER(:search))',
         { search: `%${search}%` },
@@ -327,7 +418,6 @@ export class FeedsService {
 
     if (!clustered && view !== 'for_you') {
       const [rows, total] = await articleQuery
-        .orderBy('article.publishedAt', 'DESC')
         .skip((page - 1) * limit)
         .take(limit)
         .getManyAndCount();
@@ -351,10 +441,12 @@ export class FeedsService {
       };
     }
 
-    const candidates = await articleQuery
-      .orderBy('article.publishedAt', 'DESC')
-      .take(500)
-      .getMany();
+    const candidates = await articleQuery.take(500).getMany();
+    const candidateRank = new Map(candidates.map((a, i) => [a.id, i]));
+    const byCandidateRank = (
+      a: { article: Article },
+      b: { article: Article },
+    ) => candidateRank.get(a.article.id)! - candidateRank.get(b.article.id)!;
 
     let working: Array<{
       article: Article;
@@ -380,17 +472,14 @@ export class FeedsService {
           grouped.set(article.clusterId, { article, clusterCount: 1 });
         }
       }
-      working = [...unclustered, ...grouped.values()].sort((a, b) => {
-        const ta = a.article.publishedAt?.getTime() ?? 0;
-        const tb = b.article.publishedAt?.getTime() ?? 0;
-        return tb - ta;
-      });
+      working = [...unclustered, ...grouped.values()].sort(byCandidateRank);
     } else {
       working = candidates.map((article) => ({ article }));
     }
 
     if (view === 'for_you') {
       working = await this.rankForYou(userId, working);
+      if (searchWords) working.sort(byCandidateRank);
     }
 
     const total = working.length;
@@ -443,6 +532,23 @@ export class FeedsService {
     }
   }
 
+  async discoverFeeds(url: string): Promise<DiscoveredFeed[]> {
+    const allowedHosts =
+      this.configService?.get<string>('SSRF_ALLOWED_HOSTS', '') ??
+      process.env.SSRF_ALLOWED_HOSTS ??
+      '';
+    try {
+      return await discoverFeeds(url, allowedHosts);
+    } catch (err) {
+      if (err instanceof SsrfBlockedError) {
+        throw new BadRequestException(err.message);
+      }
+      throw new BadGatewayException(
+        `Could not read the page: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async updateSubscription(
     userId: string,
     subscriptionId: string,
@@ -469,6 +575,18 @@ export class FeedsService {
       data.apiConfig !== undefined;
 
     if (sourceChanged) {
+      // The copy-on-write below would hand these settings to the user as their
+      // own private source, so they are never carried over.
+      if (
+        hasHiddenConfig(sub.source) &&
+        ((sub.source.selectors && !data.selectors) ||
+          (sub.source.apiConfig && !data.apiConfig))
+      ) {
+        throw new BadRequestException(
+          'This shared source has extraction settings you cannot see. To change its URL or delivery mode, subscribe again as private with your own settings.',
+        );
+      }
+
       const nextUrl = data.url ?? sub.source.url;
       const nextSelectors =
         data.selectors === undefined ? sub.source.selectors : data.selectors;
@@ -501,7 +619,15 @@ export class FeedsService {
         sub.source.apiConfig = nextApiConfig;
         sub.source.deliveryMode = nextDeliveryMode;
         sub.source.type = nextType;
+        sub.source.etag = null;
+        sub.source.lastModified = null;
         await this.sourceRepository.save(sub.source);
+        // save() skips a column that was already NULL when it read the row, so
+        // it would keep what a job in flight for the old URL stored since then.
+        await this.sourceRepository.update(sub.source.id, {
+          etag: null,
+          lastModified: null,
+        });
       } else {
         const clone = new Source();
         clone.url = nextUrl;
@@ -516,7 +642,7 @@ export class FeedsService {
       }
     }
 
-    return this.subscriptionRepository.save(sub);
+    return toSubscriptionResponse(await this.subscriptionRepository.save(sub));
   }
 
   async refreshSubscription(userId: string, subscriptionId: string) {
@@ -674,28 +800,24 @@ export class FeedsService {
     articleId: string,
     patch: Partial<Pick<UserArticleState, 'isRead' | 'isSaved' | 'feedback'>>,
   ) {
-    const article = await this.articleRepository.findOne({
-      where: { id: articleId },
+    const follows = await this.subscriptionRepository.existsBy({
+      user: { id: userId },
+      source: { articles: { id: articleId } },
     });
-    if (!article) throw new NotFoundException('Article not found');
+    if (!follows) throw new NotFoundException('Article not found');
 
-    let state = await this.userArticleStateRepository.findOne({
-      where: { user: { id: userId } as any, article: { id: articleId } as any },
-    });
-    if (!state) {
-      state = new UserArticleState();
-      state.user = { id: userId } as any;
-      state.article = { id: articleId } as any;
-      state.isRead = false;
-      state.isSaved = false;
-      state.feedback = null;
-    }
+    const key = { user: { id: userId }, article: { id: articleId } };
+    // Retention may delete the article after the check above.
+    await this.userArticleStateRepository
+      .upsert({ ...key, ...patch }, ['user', 'article'])
+      .catch((err: { code?: string }) => {
+        if (err.code === 'ER_NO_REFERENCED_ROW_2') {
+          throw new NotFoundException('Article not found');
+        }
+        throw err;
+      });
 
-    if (patch.isRead !== undefined) state.isRead = patch.isRead;
-    if (patch.isSaved !== undefined) state.isSaved = patch.isSaved;
-    if (patch.feedback !== undefined) state.feedback = patch.feedback;
-
-    const saved = await this.userArticleStateRepository.save(state);
+    const saved = await this.userArticleStateRepository.findOneByOrFail(key);
     return {
       articleId,
       isRead: saved.isRead,
@@ -703,6 +825,39 @@ export class FeedsService {
       feedback: saved.feedback ?? null,
       updatedAt: saved.updatedAt,
     };
+  }
+
+  private async countArticlesBySource(
+    userId: string,
+    sourceIds: string[],
+  ): Promise<Map<string, { total: number; unread: number }>> {
+    const rows = await this.articleRepository
+      .createQueryBuilder('article')
+      .select('source.id', 'sourceId')
+      .addSelect('COUNT(article.id)', 'totalCount')
+      .addSelect(
+        'SUM(CASE WHEN uas.isRead IS NULL OR uas.isRead = false THEN 1 ELSE 0 END)',
+        'unreadCount',
+      )
+      .innerJoin('article.source', 'source')
+      .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
+      .where('source.id IN (:...sourceIds)', { sourceIds })
+      .groupBy('source.id')
+      .getRawMany<{
+        sourceId: string;
+        totalCount: string;
+        unreadCount: string;
+      }>();
+
+    return new Map(
+      rows.map((row) => [
+        row.sourceId,
+        {
+          total: Number(row.totalCount ?? 0),
+          unread: Number(row.unreadCount ?? 0),
+        },
+      ]),
+    );
   }
 
   private filterSubscriptionsByCustomFeed(
@@ -872,7 +1027,7 @@ export class FeedsService {
     const state = article.userStates?.[0];
     return {
       id: article.id,
-      source: article.source,
+      source: toSourceResponse(article.source),
       kind: article.kind,
       title: article.title,
       url: article.url,
@@ -942,11 +1097,16 @@ export class FeedsService {
    * already-encrypted; the processor decrypts it. No deterministic jobId here —
    * the user asked for an immediate run. The cron scheduler dedupes separately.
    */
-  private async enqueueFetch(source: Source, authStorageState?: string) {
-    await this.scraperQueue.add('fetch', {
-      url: source.url,
-      sourceId: source.id,
-      authStorageState,
-    });
+  private async enqueueFetch(
+    source: Source,
+    authStorageState?: string,
+    delayMs?: number,
+  ) {
+    const data = { url: source.url, sourceId: source.id, authStorageState };
+    if (delayMs === undefined) {
+      await this.scraperQueue.add('fetch', data);
+    } else {
+      await this.scraperQueue.add('fetch', data, { delay: delayMs });
+    }
   }
 }

@@ -78,7 +78,7 @@ export type StatIcon = 'newspaper' | 'rss' | 'tag' | 'bookmark';
 
         @if (delta()) {
           <p
-            class="text-xs font-medium mt-1.5 break-words"
+            class="text-xs font-medium mt-1.5 wrap-break-word"
             [class]="emphasis() === 'highlight' ? 'text-text-inverse opacity-75' : 'text-text-accent'"
           >
             {{ delta() }}
@@ -87,7 +87,7 @@ export type StatIcon = 'newspaper' | 'rss' | 'tag' | 'bookmark';
 
         @if (description()) {
           <p
-            class="text-body-sm mt-1.5 leading-relaxed break-words"
+            class="text-body-sm mt-1.5 leading-relaxed wrap-break-word"
             [class]="emphasis() === 'highlight' ? 'text-text-inverse opacity-70' : 'text-text-secondary'"
           >
             {{ description() }}

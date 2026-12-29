@@ -143,4 +143,72 @@ describe('DashboardComponent', () => {
       }),
     );
   });
+
+  describe('editing a source whose settings the API hides', () => {
+    const shared = {
+      id: '1',
+      customName: 'Shared site',
+      tags: ['news'],
+      source: {
+        id: 's1',
+        name: 'Shared site',
+        url: 'https://site.dev',
+        type: 'SCRAPE',
+        deliveryMode: 'DIGEST' as const,
+        isPrivate: false,
+        hasHiddenConfig: true,
+      },
+    };
+
+    async function sentAfter(edit: () => Promise<void>) {
+      feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
+      component.openEditModal(shared);
+      await edit();
+      return feedsServiceSpy.updateSubscription.mock.calls[0][1];
+    }
+
+    it('a rename sends no source field, so the shared source and its selectors stay', async () => {
+      const sent = await sentAfter(() => component.saveEdit('Renamed', 'https://site.dev', ''));
+
+      expect(sent.customName).toBe('Renamed');
+      expect(sent.url).toBeUndefined();
+      expect(sent.selectors).toBeUndefined();
+      expect(sent.deliveryMode).toBeUndefined();
+    });
+
+    it('sends the selectors the user typed', async () => {
+      const sent = await sentAfter(() =>
+        component.saveEdit('Shared site', 'https://site.dev', '{"item":"article"}'),
+      );
+
+      expect(sent.selectors).toEqual({ item: 'article' });
+    });
+
+    it('tells the user that the settings are hidden', async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      component.openEditModal(shared);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.textContent).toContain(enJson.FEED.HIDDEN_CONFIG_HINT);
+    });
+  });
+
+  it('sends null when the user clears the selectors of a private source', async () => {
+    feedsServiceSpy.updateSubscription = vi.fn().mockResolvedValue({});
+    component.openEditModal({
+      id: '1',
+      source: {
+        id: 's1',
+        name: 'Mine',
+        url: 'https://mine.dev',
+        isPrivate: true,
+        selectors: { item: 'article' },
+      },
+    });
+
+    await component.saveEdit('Mine', 'https://mine.dev', '');
+
+    expect(feedsServiceSpy.updateSubscription.mock.calls[0][1].selectors).toBeNull();
+  });
 });

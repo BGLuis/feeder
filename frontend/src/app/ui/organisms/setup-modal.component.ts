@@ -16,7 +16,7 @@ import { getFocusableElements, handleFocusTrap } from '../../core/utils/focus-tr
     @if (isVisible()) {
       <div
         #setupBackdrop
-        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay backdrop-blur-[4px]"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-bg-overlay backdrop-blur-xs"
         (keydown)="onKeydown($event)"
         role="dialog"
         aria-modal="true"

@@ -35,6 +35,8 @@ export interface SourceApiConfig {
   datePath?: string;
 }
 
+export const SOURCE_VALIDATOR_MAX = 255;
+
 @Entity()
 export class Source {
   @PrimaryGeneratedColumn('uuid')
@@ -89,6 +91,12 @@ export class Source {
 
   @Column({ type: 'datetime', nullable: true })
   lastErrorAt: Date | null;
+
+  @Column({ type: 'varchar', length: SOURCE_VALIDATOR_MAX, nullable: true })
+  etag: string | null;
+
+  @Column({ type: 'varchar', length: SOURCE_VALIDATOR_MAX, nullable: true })
+  lastModified: string | null;
 
   @OneToMany(() => Subscription, (subscription) => subscription.source)
   subscriptions: Relation<Subscription>[];

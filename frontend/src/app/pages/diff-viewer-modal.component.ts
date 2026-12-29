@@ -76,7 +76,7 @@ import { ModalComponent } from '../ui/organisms/modal.component';
               <pre
                 class="p-4 text-mono-sm font-mono leading-relaxed min-w-full m-0"
               >@for (line of snap.diffLines; track $index) {<div
-                class="px-2 py-0.5 rounded-sm whitespace-pre-wrap break-words"
+                class="px-2 py-0.5 rounded-sm whitespace-pre-wrap wrap-break-word"
                 [class]="lineClass(line)"
               >{{ line }}</div>}</pre>
             </div>
@@ -105,7 +105,7 @@ import { ModalComponent } from '../ui/organisms/modal.component';
             [href]="m.url"
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center justify-center gap-2 rounded-full font-medium h-10 px-4 text-sm bg-bg-surface text-text-primary border border-border-default hover:bg-bg-muted press focus-visible:outline-none focus-visible:shadow-focus-ring"
+            class="inline-flex items-center justify-center gap-2 rounded-full font-medium h-10 px-4 text-sm bg-bg-surface text-text-primary border border-border-default hover:bg-bg-muted press focus-visible:outline-hidden focus-visible:shadow-focus-ring"
           >
             <span>Open page</span>
             <svg lucideExternalLink class="w-4 h-4"></svg>

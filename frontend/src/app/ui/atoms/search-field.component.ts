@@ -51,7 +51,7 @@ export class SearchFieldComponent {
 
   inputClasses() {
     const shape = this.pill() ? 'h-9 rounded-full' : 'h-10 rounded-lg';
-    return `w-full pl-9 pr-9 ${shape} border border-border-default bg-bg-surface text-text-primary placeholder:text-text-tertiary text-[13px] transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-none focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
+    return `w-full pl-9 pr-9 ${shape} border border-border-default bg-bg-surface text-text-primary placeholder:text-text-tertiary text-[13px] transition-colors hover:border-border-strong focus:border-[1.5px] focus:border-border-focus focus:outline-hidden focus:shadow-focus-ring disabled:bg-bg-muted disabled:opacity-60 disabled:cursor-not-allowed`;
   }
 
   clear() {
@@ -65,6 +65,8 @@ export class SearchFieldComponent {
   @HostListener('window:keydown', ['$event'])
   handleGlobalShortcut(e: KeyboardEvent) {
     if (!this.showShortcut() || this.disabled()) return;
+    const dialog = document.querySelector('[role="dialog"]');
+    if (dialog && !dialog.contains(this.inputRef?.nativeElement ?? null)) return;
     if (e.key === '/' && document.activeElement !== this.inputRef?.nativeElement) {
       const activeTag = document.activeElement?.tagName;
       if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Feeder — a self-hosted news aggregator. Angular 22 SPA frontend + NestJS 11 API backend,
+Feeder — a self-hosted news aggregator. Angular 22 SPA frontend + NestJS 12 API backend,
 MySQL (TypeORM) for persistence, Redis + BullMQ for queues/cache, Playwright for scraping
 sites that have no RSS feed.
 
@@ -125,7 +125,7 @@ Angular 22, **standalone components**, bootstrapped in `src/app/app.config.ts` (
   (`core/guards/`). Pages in `src/app/pages/*.component.ts` (dashboard, login, register,
   discover, reader, settings, admin, webhooks-config).
 - **UI** follows **Atomic Design**: `ui/atoms`, `ui/organisms`, `ui/templates`. Styling is
-  **Tailwind 3** (`tailwind.config.js`). Icons: `@lucide/angular`. Code editing:
+  **Tailwind 4** (`tailwind.config.js`, loaded through `@config`). Icons: `@lucide/angular`. Code editing:
   `@monaco-editor/loader` (`ui/code-editor.component.ts`) for feed selector scripts.
 - **HTTP** — `core/auth.interceptor.ts` reads `localStorage['access_token']` and adds the
   `Authorization: Bearer` header. Services under `core/services/` (`feeds.service.ts`,

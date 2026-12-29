@@ -4,11 +4,30 @@
 @import '@fontsource/newsreader/500.css';
 @import './tokens.css';
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+@config '../tailwind.config.js';
+
+/* Tailwind 4 made these relative, so children with their own font size shrink. */
+@theme {
+  --text-xs--line-height: 1rem;
+  --text-sm--line-height: 1.25rem;
+}
 
 @layer base {
+  /* Tailwind 4 dropped these two Tailwind 3 defaults the UI was built on. */
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
+
   body {
     @apply bg-bg-canvas font-sans text-text-primary;
   }

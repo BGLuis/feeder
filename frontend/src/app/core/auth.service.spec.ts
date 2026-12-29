@@ -4,11 +4,11 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { AuthService } from './auth.service';
 
 const mockStorage: any = {};
-globalThis.localStorage = {
+vi.stubGlobal('localStorage', {
   getItem: (k: string) => mockStorage[k] || null,
   setItem: (k: string, v: string) => { mockStorage[k] = v; },
   clear: () => Object.keys(mockStorage).forEach(k => delete mockStorage[k])
-} as any;
+});
 
 describe('AuthService', () => {
   let service: AuthService;

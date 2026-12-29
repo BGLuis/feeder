@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue } from 'bullmq';
 
-import Parser = require('rss-parser');
+import Parser = require('../feeds/feed-parser');
 
 import { Browser, chromium } from 'playwright';
 import { DataSource, In, Repository } from 'typeorm';
@@ -13,11 +13,19 @@ import {
   findOptionalRepository,
 } from '../alerts/alerts.service';
 import { decryptSecret } from '../common/crypto/secret-box';
+import { findTags, readSocialImage, stripTags } from '../common/html/tags';
 import { assertUrlAllowed, safeFetch } from '../common/net/ssrf-guard';
+import { isUrlTooLong } from '../common/net/url-length';
 import { Article } from '../feeds/entities/article.entity';
-import { Source, SourceType } from '../feeds/entities/source.entity';
+import { DeletedArticle } from '../feeds/entities/deleted-article.entity';
+import {
+  Source,
+  SOURCE_VALIDATOR_MAX,
+  SourceType,
+} from '../feeds/entities/source.entity';
 import { Subscription } from '../feeds/entities/subscription.entity';
 import { Webhook } from '../webhooks/entities/webhook.entity';
+import { renderWebhookPayload } from '../webhooks/webhook-payload';
 import {
   ApiConfig,
   customFeedMatchesSubscription,
@@ -78,11 +86,16 @@ function isHttpUrl(value: string | null | undefined): boolean {
   }
 }
 
+/** A cut validator would never match again, so one that is too long is dropped. */
+function storableValidator(value: string | null): string | null {
+  return value && value.length <= SOURCE_VALIDATOR_MAX ? value : null;
+}
+
 function resolveMaybeRelative(
   raw: string | null | undefined,
   base: string,
 ): string | null {
-  if (!raw) return null;
+  if (!raw || isUrlTooLong(raw)) return null;
   try {
     return new URL(raw, base).toString();
   } catch {
@@ -220,8 +233,7 @@ function largestFromSrcset(srcset: string | null | undefined): string | null {
  * higher-resolution source than the bare `src`.
  */
 function pickLargestImgFromHtml(html: string): string | null {
-  const tags = String(html).match(/<img[^>]+>/gi);
-  if (!tags) return null;
+  const tags = findTags(String(html), 'img');
   let best: { url: string; width: number } | null = null;
   let firstAny: string | null = null;
   for (const tag of tags) {
@@ -359,6 +371,8 @@ export class ScraperProcessor
       return;
     }
 
+    const { etag, lastModified } = source;
+
     // Hard ceiling for the whole job so a hung page / script cannot pin a
     // worker slot. On timeout we abort: `run()` observes the signal and its
     // in-flight Playwright/HTTP work is torn down.
@@ -390,6 +404,19 @@ export class ScraperProcessor
       await this.runPostSaveHooks(newArticles, source);
       postHooksDispatched = true;
       await this.calculateNextFetch(source, newArticles.length > 0);
+      if (source.etag !== etag || source.lastModified !== lastModified) {
+        // Last step on purpose: validators stored by a run that then fails
+        // would turn every later fetch into a 304 and lose its articles. The
+        // criteria skip a source whose feed was edited while this job ran.
+        await this.sourceRepository.update(
+          {
+            id: source.id,
+            url: source.url,
+            deliveryMode: source.deliveryMode,
+          },
+          { etag: source.etag, lastModified: source.lastModified },
+        );
+      }
       if (source.lastError) {
         source.lastError = null;
         source.lastErrorAt = null;
@@ -444,7 +471,7 @@ export class ScraperProcessor
       await this.handleFetchFailure(source, errorMessage, isFinalAttempt);
 
       if (timedOut) {
-        throw new Error(errorMessage);
+        throw new Error(errorMessage, { cause: error });
       }
       throw error;
     } finally {
@@ -501,17 +528,48 @@ export class ScraperProcessor
       {
         headers: {
           accept: 'application/rss+xml, application/xml, text/xml, */*',
+          ...(source.etag && { 'If-None-Match': source.etag }),
+          ...(source.lastModified && {
+            'If-Modified-Since': source.lastModified,
+          }),
         },
+        // By default fetch marks a request with validators `no-cache`, and some
+        // servers (Express) then never answer 304. This mode sends `max-age=0`.
+        ...((source.etag || source.lastModified) && { cache: 'no-cache' }),
         signal: AbortSignal.any([signal, AbortSignal.timeout(NAV_TIMEOUT_MS)]),
       },
       this.allowedHosts,
     );
+    // safeFetch strips the validators on a redirect, so only an answer from the
+    // requested URL can be a 304 to them. Response.url has no fragment.
+    const requested = new URL(url);
+    requested.hash = '';
+    const redirected = res.url !== requested.href;
+    if (
+      res.status === 304 &&
+      !redirected &&
+      (source.etag || source.lastModified)
+    ) {
+      await res.body?.cancel();
+      return [];
+    }
     if (!res.ok) throw new Error(`Feed ${url} responded ${res.status}`);
 
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.byteLength > FEED_BYTES_MAX) {
       throw new Error(`Feed ${url} exceeds ${FEED_BYTES_MAX} bytes`);
     }
+
+    // Only in memory here; process() persists them once the run succeeded.
+    // They describe the URL that answered, which is not the source's after a
+    // redirect or when the source was edited while this job was queued.
+    const fromSourceUrl = url === source.url && !redirected;
+    source.etag = fromSourceUrl
+      ? storableValidator(res.headers.get('etag'))
+      : null;
+    source.lastModified = fromSourceUrl
+      ? storableValidator(res.headers.get('last-modified'))
+      : null;
 
     const deliveryMode = this.resolveDeliveryMode(source);
     if (deliveryMode === 'NOTICE') {
@@ -550,9 +608,7 @@ export class ScraperProcessor
 
         const anyItem = item as any;
         const rawContent = anyItem['content:encoded'] || item.content || '';
-        const strippedContent = String(rawContent)
-          .replace(/<[^>]+>/g, '')
-          .trim();
+        const strippedContent = stripTags(String(rawContent)).trim();
         const now = new Date();
         const parsedDate = item.pubDate ? new Date(item.pubDate) : null;
         let publishedAt =
@@ -610,9 +666,7 @@ export class ScraperProcessor
 
       const rawContent =
         anyItem['content:encoded'] || item.content || ytDescription || '';
-      const strippedContent = String(rawContent)
-        .replace(/<[^>]+>/g, '')
-        .trim();
+      const strippedContent = stripTags(String(rawContent)).trim();
 
       const article = new Article();
       article.title = clamp(item.title, TITLE_MAX) || 'Untitled';
@@ -750,6 +804,7 @@ export class ScraperProcessor
     } catch (err) {
       throw new Error(
         `API ${url} returned invalid JSON: ${(err as Error).message}`,
+        { cause: err },
       );
     }
 
@@ -801,10 +856,7 @@ export class ScraperProcessor
         ? getByDotPath(entry, apiConfig.contentPath)
         : (getByDotPath(entry, 'content') ??
           getByDotPath(entry, 'description'));
-      const content = clamp(
-        toScalarString(rawContent).replace(/<[^>]+>/g, ''),
-        CONTENT_MAX,
-      );
+      const content = clamp(stripTags(toScalarString(rawContent)), CONTENT_MAX);
 
       const rawImage = apiConfig.imagePath
         ? getByDotPath(entry, apiConfig.imagePath)
@@ -1002,7 +1054,7 @@ export class ScraperProcessor
     signal: AbortSignal,
     savedArticles?: Article[],
   ): Promise<Article[]> {
-    let results: any[] = [];
+    let results: any[];
     try {
       const evaluation = page.evaluate(
         `(async () => { ${source.selectors.script} })()`,
@@ -1112,6 +1164,7 @@ export class ScraperProcessor
       }
       if (linkSelector) {
         const href = await this.extractElementValue(el, linkSelector, 'href');
+        if (href && isUrlTooLong(href)) continue;
         const resolved = resolveMaybeRelative(href, origin);
         if (resolved) itemUrl = resolved;
       }
@@ -1205,6 +1258,7 @@ export class ScraperProcessor
       }
       if (linkSelector) {
         const href = await this.extractElementValue(page, linkSelector, 'href');
+        if (href && isUrlTooLong(href)) return [];
         const resolved = resolveMaybeRelative(href, origin);
         if (resolved) itemUrl = resolved;
       }
@@ -1334,6 +1388,23 @@ export class ScraperProcessor
     const existingUrls = new Set(
       existingArticles.map((a) => a.url.toLowerCase()),
     );
+
+    // Read after the articles: retention moves a row from one table to the other
+    // in one transaction, so in this order a URL is always found in one of them.
+    const deletedArticles =
+      links.length > 0
+        ? await findOptionalRepository<DeletedArticle>(
+            this.dataSource,
+            'DeletedArticle',
+            'deleted_article',
+          )?.find({
+            where: { url: In(links), source: { id: source.id } },
+            select: { url: true },
+          })
+        : [];
+    for (const deleted of deletedArticles ?? []) {
+      existingUrls.add(deleted.url.toLowerCase());
+    }
 
     if (includePreviousDigests) {
       try {
@@ -1546,20 +1617,7 @@ export class ScraperProcessor
 
       const buf = Buffer.from(await res.arrayBuffer());
       const html = buf.subarray(0, OG_HTML_SCAN_BYTES).toString('utf8');
-      const head = html.split(/<\/head>/i)[0] ?? html;
-
-      const raw =
-        head.match(
-          /<meta[^>]+(?:property|name)=["'](?:og:image(?::secure_url)?|twitter:image(?::src)?)["'][^>]*\scontent=["']([^"']+)["']/i,
-        )?.[1] ??
-        head.match(
-          /<meta[^>]+\scontent=["']([^"']+)["'][^>]*(?:property|name)=["'](?:og:image|twitter:image)["']/i,
-        )?.[1] ??
-        head.match(
-          /<link[^>]+rel=["']image_src["'][^>]+href=["']([^"']+)["']/i,
-        )?.[1] ??
-        null;
-
+      const raw = readSocialImage(html);
       return raw ? sanitizeImageUrl(raw, pageUrl) : null;
     } catch {
       return null;
@@ -1585,6 +1643,9 @@ export class ScraperProcessor
         `Failed to save article ${article.url} for source ${source.id}`,
         e as Error,
       );
+      // The run goes on without this item, so the next fetch must be a full one.
+      source.etag = null;
+      source.lastModified = null;
       return null;
     }
   }
@@ -1766,31 +1827,12 @@ export class ScraperProcessor
     article: Article,
     source: Source,
   ): any | null {
-    const template =
-      webhook.payloadTemplate ||
-      JSON.stringify({
-        event: 'new_article',
-        feed: '{{feed.name}}',
-        article: {
-          title: '{{item.title}}',
-          url: '{{item.url}}',
-          image: '{{item.imageUrl}}',
-        },
-      });
-
-    // Every substitution is JSON-string-escaped so scraped values can never
-    // break out of their string position or inject structure.
-    const esc = (v: string | null | undefined) =>
-      JSON.stringify(v ?? '').slice(1, -1);
-    const rendered = template
-      .replace(/\{\{item\.title\}\}/g, esc(article.title))
-      .replace(/\{\{item\.url\}\}/g, esc(article.url))
-      .replace(/\{\{item\.content\}\}/g, esc(article.content))
-      .replace(/\{\{item\.imageUrl\}\}/g, esc(article.imageUrl))
-      .replace(/\{\{feed\.name\}\}/g, esc(source.name));
-
     try {
-      return JSON.parse(rendered);
+      return renderWebhookPayload(
+        webhook.payloadTemplate,
+        article,
+        source.name,
+      );
     } catch (e) {
       this.logger.error(
         `Invalid payload template for webhook ${webhook.id}`,

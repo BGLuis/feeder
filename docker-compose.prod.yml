@@ -73,6 +73,8 @@ services:
       - RP_NAME=${RP_NAME:-Feeder App}
       - RP_ID=${RP_ID:-localhost}
       - ORIGIN=${ORIGIN:-http://localhost}
+      # Deletes older unsaved articles every day; 0 turns it off.
+      - ARTICLE_RETENTION_DAYS=${ARTICLE_RETENTION_DAYS:-90}
     depends_on:
       mysql:
         condition: service_healthy
@@ -88,7 +90,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      # Migrations run before the API answers, and an index on a large table takes minutes.
+      start_period: 300s
     restart: unless-stopped
     logging:
       driver: 'json-file'

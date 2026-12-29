@@ -16,6 +16,7 @@ import {
   LucideEye,
 } from '@lucide/angular';
 import { SourceMarkComponent } from '../atoms/source-mark.component';
+import { SelectableCardDirective } from './selectable-card.directive';
 import { ArticleFeedback } from '../../core/services/feeds.service';
 import { API_BASE_URL } from '../../core/api.token';
 import { buildSourceFaviconUrl } from '../../core/utils/source-favicon';
@@ -26,6 +27,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
   selector: 'app-article-card',
   standalone: true,
   host: { class: 'block' },
+  hostDirectives: [{ directive: SelectableCardDirective, inputs: ['article', 'selected'] }],
   imports: [
     CommonModule,
     TranslatePipe,
@@ -129,7 +131,7 @@ export type ArticleDensity = 'compact' | 'comfortable' | 'magazine';
         class="relative rounded-2xl border border-border-default bg-bg-surface p-6 hover:-translate-y-0.5 hover:border-border-strong hover:shadow-elevation-2 transition-all duration-base ease-standard group flex flex-col gap-3"
       >
         <span
-          class="absolute left-[-1px] top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
+          class="absolute -left-px top-[23px] h-[40px] w-[3px] rounded-[2px] bg-emerald-500 transition-transform duration-base ease-exit origin-top"
           [class.scale-y-0]="isRead()"
           [class.scale-y-100]="!isRead()"
         ></span>
@@ -481,7 +483,6 @@ export class ArticleCardComponent {
   }
 
   onOpen(_e: MouseEvent) {
-    this.markRead.emit(this.article());
     this.openLink.emit(this.article());
   }
 }

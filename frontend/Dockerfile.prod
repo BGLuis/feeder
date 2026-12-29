@@ -23,7 +23,7 @@ COPY --from=builder /usr/src/app/dist/frontend/browser /usr/share/nginx/html
 RUN echo -e "server {\n\
     listen 80;\n\
 \n\
-    location /api/ {\n\
+    location ^~ /api/ {\n\
         proxy_pass http://backend:3000/;\n\
         proxy_set_header Host \$host;\n\
         proxy_set_header X-Real-IP \$remote_addr;\n\
@@ -31,8 +31,22 @@ RUN echo -e "server {\n\
         proxy_set_header X-Forwarded-Proto \$scheme;\n\
     }\n\
 \n\
+    root /usr/share/nginx/html;\n\
+\n\
+    # A stale copy of these would keep clients on the previous deploy.
+    location ~ ^/(index[.]html|ngsw[.]json|ngsw-worker[.]js|manifest[.]webmanifest)\$ {\n\
+        default_type application/manifest+json;\n\
+        add_header Cache-Control no-cache;\n\
+        try_files \$uri =404;\n\
+    }\n\
+\n\
+    # The service worker only retires itself, or recovers from a missing chunk,
+    # when a missing file is a 404 and not index.html.
+    location ~ [.][^/]+\$ {\n\
+        try_files \$uri =404;\n\
+    }\n\
+\n\
     location / {\n\
-        root /usr/share/nginx/html;\n\
         index index.html index.htm;\n\
         try_files \$uri \$uri/ /index.html;\n\
     }\n\

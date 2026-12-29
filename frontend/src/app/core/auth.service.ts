@@ -27,6 +27,15 @@ export interface PasskeyCredential {
   transports: string[];
 }
 
+export interface AccountProfile {
+  id: string;
+  email: string;
+  name: string | null;
+  role: UserRole;
+  createdAt: string;
+  hasPassword: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private http = inject(HttpClient);
@@ -142,6 +151,39 @@ export class AuthService {
   deletePasskey(id: string) {
     return firstValueFrom(
       this.http.delete<{ deleted: boolean }>(`${this.apiUrl}/passkeys/${id}`)
+    );
+  }
+
+  getProfile() {
+    return firstValueFrom(this.http.get<AccountProfile>(`${this.apiUrl}/me`));
+  }
+
+  changePassword(current: string, next: string) {
+    return firstValueFrom(
+      this.http.post<{ message: string }>(`${this.apiUrl}/password`, { current, next })
+    );
+  }
+
+  deleteAccountWithPassword(password: string) {
+    return this.deleteAccount({ password });
+  }
+
+  async deleteAccountWithPasskey() {
+    // Read again: the challenge is bound to the email, which may have changed
+    // since the page was opened.
+    const { email } = await this.getProfile();
+    const options = await firstValueFrom(
+      this.http.post<any>(`${this.apiUrl}/passkey/options`, { email })
+    );
+    const clientResponse = await startAuthentication({ optionsJSON: options });
+    return this.deleteAccount({ clientResponse });
+  }
+
+  private deleteAccount(body: { password: string } | { clientResponse: unknown }) {
+    return firstValueFrom(
+      this.http.delete<{ deleted: boolean }>(`${this.apiUrl}/me`, { body }).pipe(
+        tap(() => this.logout())
+      )
     );
   }
 }

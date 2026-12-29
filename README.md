@@ -108,6 +108,7 @@ As seguintes variáveis de ambiente são utilizadas neste projeto. Configure-as 
 | `ORIGIN` | Origem permitida para o Frontend (WebAuthn) | `http://localhost:4200` |
 | `ALLOWED_ORIGINS` | Lista CSV de origens permitidas via CORS | `http://localhost:4200` |
 | `SSRF_ALLOWED_HOSTS` | Lista CSV de hostnames que ignoram o guard SSRF | `""` |
+| `ARTICLE_RETENTION_DAYS` | Dias até um artigo antigo ser apagado (limpeza diária). Salvos, com feedback e os 100 mais novos de cada fonte ficam sempre. `0` desliga | `90` |
 | `ENABLE_SWAGGER` | Habilita a documentação OpenAPI/Swagger em `/api/docs` | `true` |
 | `PHPMYADMIN_PORT` | Porta exposta do PhpMyAdmin (docker-compose.tools.yml) | `8080` |
 | `REDISCOMMANDER_PORT`| Porta exposta do Redis Commander (docker-compose.tools.yml)| `8081` |
