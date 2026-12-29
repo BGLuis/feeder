@@ -689,6 +689,32 @@ describe('ScraperProcessor', () => {
       expect(saved[49]).toBe('Post 74');
     });
 
+    it.each([
+      ['small', '125/170000000001s.png', '170000000001.png'],
+      ['medium', '250/170000000001m.jpg', '170000000001.jpg'],
+    ])(
+      'saves the full-size image of a %s imageboard thumbnail',
+      async (_size, thumb, full) => {
+        const sha = '0123456789abcdef'.repeat(2) + '01234567';
+        parseStringMock.mockResolvedValue({
+          items: [
+            {
+              title: 'Post',
+              link: 'https://board.example/b/t1.html#p2',
+              content: `<img src="https://board.example/!thumbs/${sha}/${thumb}">`,
+            },
+          ],
+        });
+
+        await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+
+        const saved = articleRepo.save.mock.calls[0][0] as Article;
+        expect(saved.imageUrl).toBe(
+          `https://board.example/!media/${sha}/${full}`,
+        );
+      },
+    );
+
     it('calculateNextFetch calls update with only the three scheduling fields', async () => {
       parseStringMock.mockResolvedValue({ items: [] });
 
