@@ -177,7 +177,13 @@ function maximizeImageUrl(url: string): string {
     u.pathname = u.pathname.slice(0, u.pathname.length - wp[0].length) + wp[3];
   }
 
-  // 5. Bare size hints in the query string.
+  // 5. Imageboard thumbnails: /!thumbs/<sha1>/125/123s.png -> /!media/<sha1>/123.png
+  u.pathname = u.pathname.replace(
+    /\/!thumbs\/([0-9a-f]{40})\/\d+\/(\d+)[a-z](\.\w+)$/i,
+    '/!media/$1/$2$3',
+  );
+
+  // 6. Bare size hints in the query string.
   for (const p of [...u.searchParams.keys()]) {
     const key = p.toLowerCase();
     const n = parseInt(u.searchParams.get(p) ?? '', 10);
