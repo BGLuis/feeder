@@ -37,4 +37,10 @@ export class Subscription {
 
   @Column({ default: false })
   hideFromTimeline: boolean;
+
+  @Column({ default: false })
+  filterHasImage: boolean;
+
+  @Column('json', { nullable: true })
+  filterKeywords: string[] | null;
 }

@@ -107,6 +107,32 @@ describe('DiscoverComponent', () => {
     });
   });
 
+  it('subscribes to an RSS feed with the filter the user filled in', async () => {
+    component.form.patchValue({ url: 'https://example.com/feed.xml' });
+    const filter = fixture.nativeElement.querySelector('app-article-filter-fields') as HTMLElement;
+    (filter.querySelector('[role=switch]') as HTMLElement).click();
+    const keywords = filter.querySelector('input') as HTMLInputElement;
+    keywords.value = 'angular, security';
+    keywords.dispatchEvent(new Event('input'));
+
+    await component.onSubmit();
+
+    expect(feedsServiceMock.subscribe).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'RSS',
+        filterHasImage: true,
+        filterKeywords: ['angular', 'security'],
+      }),
+    );
+  });
+
+  it('offers no filter for a delivery mode that lists no single articles', () => {
+    component.setDeliveryMode('DIGEST');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-article-filter-fields')).toBeNull();
+  });
+
   it('calls testSource and displays Live preview items', async () => {
     component.form.patchValue({ url: 'https://example.com/feed.xml' });
 

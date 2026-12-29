@@ -9,7 +9,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, SelectQueryBuilder } from 'typeorm';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import {
@@ -49,6 +49,11 @@ import {
 } from './source-response.helper';
 import { DiscoveredFeed, discoverFeeds } from './feed-discovery.helper';
 import { fullTextWords } from './article-search.helper';
+import {
+  hasSubscriptionFilter,
+  normalizeKeywords,
+  SUBSCRIPTION_FILTER_SQL,
+} from './subscription-filter.helper';
 
 @Injectable()
 export class FeedsService {
@@ -130,6 +135,8 @@ export class FeedsService {
     subscription.customName = resolvedName;
     subscription.isPaused = false;
     subscription.hideFromTimeline = Boolean(data.hideFromTimeline);
+    subscription.filterHasImage = Boolean(data.filterHasImage);
+    subscription.filterKeywords = normalizeKeywords(data.filterKeywords);
     if (encryptedState) subscription.authStorageState = encryptedState;
 
     let saved: Subscription;
@@ -190,7 +197,10 @@ export class FeedsService {
       };
     }
 
-    const countsBySource = await this.countArticlesBySource(userId, sourceIds);
+    const countsBySource = await this.countArticlesBySource(
+      userId,
+      subscriptions,
+    );
 
     const visibleTimelineSourceIds = new Set(
       subscriptions
@@ -250,7 +260,7 @@ export class FeedsService {
 
     const countsBySource = await this.countArticlesBySource(
       userId,
-      subscriptions.map((s) => s.source.id),
+      subscriptions,
     );
     return subscriptions.map((s) => ({
       subscriptionId: s.id,
@@ -261,7 +271,8 @@ export class FeedsService {
 
   /**
    * Without a sourceId, feeds hidden from the timeline are left alone: the user
-   * cannot see there what would be marked.
+   * cannot see there what would be marked. The same goes for articles that the
+   * filter of a subscription hides.
    */
   async markArticlesRead(userId: string, dto: MarkArticlesReadDto) {
     const tag = dto.tag?.trim();
@@ -289,6 +300,7 @@ export class FeedsService {
        WHERE subscription.userId = ?
          AND (state.id IS NULL OR state.isRead = 0)
          AND (article.publishedAt IS NULL OR article.publishedAt <= ?)
+         AND ${SUBSCRIPTION_FILTER_SQL}
          ${conditions.join(' ')}
        ON DUPLICATE KEY UPDATE isRead = 1`,
       params,
@@ -385,6 +397,11 @@ export class FeedsService {
       })
       .where('source.id IN (:...sourceIds)', { sourceIds })
       .orderBy('article.publishedAt', 'DESC');
+
+    // A saved article stays listed even if a filter set later would hide it.
+    if (view !== 'saved' && subscriptions.some(hasSubscriptionFilter)) {
+      this.applySubscriptionFilter(articleQuery, userId);
+    }
 
     const searchWords = search ? fullTextWords(search) : '';
     if (searchWords) {
@@ -565,6 +582,12 @@ export class FeedsService {
     if (data.isPaused !== undefined) sub.isPaused = data.isPaused;
     if (data.hideFromTimeline !== undefined) {
       sub.hideFromTimeline = data.hideFromTimeline;
+    }
+    if (data.filterHasImage !== undefined) {
+      sub.filterHasImage = data.filterHasImage;
+    }
+    if (data.filterKeywords !== undefined) {
+      sub.filterKeywords = normalizeKeywords(data.filterKeywords);
     }
 
     const sourceChanged =
@@ -827,11 +850,24 @@ export class FeedsService {
     };
   }
 
+  private applySubscriptionFilter(
+    articleQuery: SelectQueryBuilder<Article>,
+    userId: string,
+  ) {
+    articleQuery.innerJoin(
+      Subscription,
+      'subscription',
+      `subscription.source = source.id AND subscription.user = :userId AND ${SUBSCRIPTION_FILTER_SQL}`,
+      { userId },
+    );
+  }
+
   private async countArticlesBySource(
     userId: string,
-    sourceIds: string[],
+    subscriptions: Subscription[],
   ): Promise<Map<string, { total: number; unread: number }>> {
-    const rows = await this.articleRepository
+    const sourceIds = subscriptions.map((s) => s.source?.id).filter(Boolean);
+    const query = this.articleRepository
       .createQueryBuilder('article')
       .select('source.id', 'sourceId')
       .addSelect('COUNT(article.id)', 'totalCount')
@@ -842,12 +878,15 @@ export class FeedsService {
       .innerJoin('article.source', 'source')
       .leftJoin('article.userStates', 'uas', 'uas.user = :userId', { userId })
       .where('source.id IN (:...sourceIds)', { sourceIds })
-      .groupBy('source.id')
-      .getRawMany<{
-        sourceId: string;
-        totalCount: string;
-        unreadCount: string;
-      }>();
+      .groupBy('source.id');
+    if (subscriptions.some(hasSubscriptionFilter)) {
+      this.applySubscriptionFilter(query, userId);
+    }
+    const rows = await query.getRawMany<{
+      sourceId: string;
+      totalCount: string;
+      unreadCount: string;
+    }>();
 
     return new Map(
       rows.map((row) => [

@@ -673,6 +673,22 @@ describe('ScraperProcessor', () => {
       expect(res).toEqual({ newArticles: 50 });
     });
 
+    it('keeps the newest items of a feed that lists the oldest first', async () => {
+      const items = Array.from({ length: 124 }, (_, i) => ({
+        title: `Post ${i}`,
+        link: `https://feed.example/thread#p${i}`,
+        pubDate: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(),
+      }));
+      parseStringMock.mockResolvedValue({ items });
+
+      await processor.process(job({ sourceId: 'src-1', url: rssSource.url }));
+
+      const saved = articleRepo.save.mock.calls.map((c: any) => c[0].title);
+      expect(saved).toHaveLength(50);
+      expect(saved[0]).toBe('Post 123');
+      expect(saved[49]).toBe('Post 74');
+    });
+
     it('calculateNextFetch calls update with only the three scheduling fields', async () => {
       parseStringMock.mockResolvedValue({ items: [] });
 
@@ -872,6 +888,38 @@ describe('ScraperProcessor', () => {
 
         expect(webhooksQueue.add).not.toHaveBeenCalled();
       });
+    });
+
+    it('leaves out the articles that the filter of the subscriber hides', async () => {
+      webhookQb.getMany.mockResolvedValue([
+        { id: 'w1', user: { id: 'u1' }, triggerType: 'ALL', url: 'https://x' },
+      ]);
+      const sub = {
+        user: { id: 'u1' },
+        filterHasImage: true,
+        filterKeywords: ['promoção'],
+      };
+      const article = (title: string, imageUrl: string | null) => ({
+        kind: 'ARTICLE',
+        title,
+        url: `https://feed.example/${title}`,
+        imageUrl,
+      });
+
+      await (processor as any).dispatchWebhooks(
+        [
+          article('PROMOCAO', 'https://img'),
+          article('promoção sem imagem', null),
+          article('outra', 'https://img'),
+        ],
+        rssSource,
+        [sub],
+      );
+
+      expect(webhooksQueue.add).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(webhooksQueue.add.mock.calls[0])).toContain(
+        'PROMOCAO',
+      );
     });
 
     it('does not fan out to webhooks whose owner is not a subscriber', async () => {
@@ -1492,6 +1540,23 @@ describe('ScraperProcessor', () => {
         'u1',
         expect.objectContaining({ kind: 'FEED', title: 'Release v2' }),
       );
+    });
+
+    it('raises no alert for an article that the filter of the subscriber hides', async () => {
+      const sub = { user: { id: 'u1' }, filterKeywords: ['angular'] };
+
+      await (processor as any).evaluateAlertsAndNotifications(
+        [
+          { id: 'a1', title: 'Angular 22', content: '' },
+          { id: 'a2', title: 'React 20', content: '' },
+        ],
+        rssSource,
+        [sub],
+      );
+
+      expect(
+        alertsService.evaluateForArticle.mock.calls.map((c: any) => c[1].id),
+      ).toEqual(['a1']);
     });
 
     it('suppresses FEED notifications when matching CustomFeed uses ALERTS_ONLY', async () => {

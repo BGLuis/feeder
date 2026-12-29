@@ -1,9 +1,10 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { startAuthentication, startRegistration } from '@simplewebauthn/browser';
+import { startRegistration } from '@simplewebauthn/browser';
 import { firstValueFrom } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { API_BASE_URL } from './api.token';
+import { START_PASSKEY_AUTHENTICATION } from './passkey.token';
 
 export interface AuthResponse {
   access_token: string;
@@ -40,6 +41,7 @@ export interface AccountProfile {
 export class AuthService {
   private http = inject(HttpClient);
   private apiBaseUrl = inject(API_BASE_URL);
+  private startAuthentication = inject(START_PASSKEY_AUTHENTICATION);
   private apiUrl = `${this.apiBaseUrl}/auth`;
   
   currentUser = signal<UserPayload | null>(null);
@@ -112,7 +114,7 @@ export class AuthService {
     );
 
     // 2) Chamar biometria no browser
-    const asseResp = await startAuthentication({ optionsJSON: options });
+    const asseResp = await this.startAuthentication({ optionsJSON: options });
 
     // 3) Verificar e pegar JWT
     const verifyRes = await firstValueFrom(
@@ -175,7 +177,7 @@ export class AuthService {
     const options = await firstValueFrom(
       this.http.post<any>(`${this.apiUrl}/passkey/options`, { email })
     );
-    const clientResponse = await startAuthentication({ optionsJSON: options });
+    const clientResponse = await this.startAuthentication({ optionsJSON: options });
     return this.deleteAccount({ clientResponse });
   }
 

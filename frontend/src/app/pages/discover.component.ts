@@ -33,6 +33,7 @@ import { SegmentedComponent, SegmentOption } from '../ui/atoms/segmented.compone
 import { TagComponent } from '../ui/atoms/tag.component';
 import { ToggleComponent } from '../ui/atoms/toggle.component';
 import { AlertComponent } from '../ui/molecules/alert.component';
+import { ArticleFilterFieldsComponent, parseKeywords } from '../ui/molecules/article-filter-fields.component';
 import { PageHeaderComponent } from '../ui/molecules/page-header.component';
 import { SettingRowComponent } from '../ui/molecules/setting-row.component';
 
@@ -69,6 +70,7 @@ interface Discovery {
     PageHeaderComponent,
     SettingRowComponent,
     AlertComponent,
+    ArticleFilterFieldsComponent,
     ButtonComponent,
     InputComponent,
     SegmentedComponent,
@@ -526,6 +528,15 @@ interface Discovery {
               }
             </div>
 
+            @if (deliveryMode() === 'INDIVIDUAL') {
+              <app-article-filter-fields
+                idPrefix="discover-filter"
+                size="lg"
+                [(hasImage)]="filterHasImage"
+                [(keywords)]="filterKeywords"
+              ></app-article-filter-fields>
+            }
+
             <!-- Private Feed Setting -->
             <app-setting-row
               title="Private Feed"
@@ -748,6 +759,8 @@ export class DiscoverComponent implements OnInit {
   sourceType = signal<SourceType>('RSS');
   deliveryMode = signal<DeliveryMode>('INDIVIDUAL');
   apiMethod = signal<'GET' | 'POST'>('GET');
+  filterHasImage = signal(false);
+  filterKeywords = signal('');
 
   loading = signal(false);
   testing = signal(false);
@@ -1115,6 +1128,12 @@ export class DiscoverComponent implements OnInit {
         tags: this.currentTags().length > 0 ? this.currentTags() : undefined,
         isPrivate: Boolean(val.isPrivate),
         hideFromTimeline: Boolean(val.hideFromTimeline),
+        ...(this.deliveryMode() === 'INDIVIDUAL'
+          ? {
+              filterHasImage: this.filterHasImage(),
+              filterKeywords: parseKeywords(this.filterKeywords()),
+            }
+          : {}),
         selectors,
         apiConfig,
       };

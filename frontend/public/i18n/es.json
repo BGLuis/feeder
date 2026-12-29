@@ -207,6 +207,14 @@
     "FAILED_AT": "Falló {{time}}",
     "HIDDEN_CONFIG_HINT": "Esta fuente es compartida, por eso su configuración de extracción está oculta. Para cambiar la URL o el modo de entrega, agrega la fuente de nuevo como privada, con tu propia configuración."
   },
+  "FILTER": {
+    "TITLE": "Filtro de artículos",
+    "HAS_IMAGE": "Solo artículos con imagen",
+    "HAS_IMAGE_DESC": "Ocultar los que vienen sin imagen",
+    "KEYWORDS": "Contiene alguna de estas palabras",
+    "KEYWORDS_PLACEHOLDER": "angular, seguridad",
+    "KEYWORDS_HINT": "Sepáralas con comas. Busca en el título y en el texto; déjalo vacío para mostrar todo."
+  },
   "DASHBOARD": {
     "TITLE": "Visión General",
     "GREETING_MORNING": "Buenos días, {{name}}",
@@ -248,7 +256,7 @@
     "EMPTY_DESC": "Todavía no te has suscrito a ninguna fuente. Empieza explorando para llenar tu panel.",
     "ADD_FIRST_SOURCE": "Añadir tu primera fuente",
     "NO_SOURCES_FOR_TAG": "Ninguna fuente coincide con este filtro.",
-    "EDIT_SUBTITLE": "Actualiza el nombre de la fuente, etiquetas y selectores de contenido",
+    "EDIT_SUBTITLE": "Actualiza la configuración de esta fuente",
     "SOURCE_NAME": "Nombre de la Fuente",
     "TAGS": "Etiquetas",
     "TAGS_HINT": "(Pulsa Enter o Coma)",
