@@ -13,6 +13,6 @@
 		"@commitlint/cli": "^21.3.0",
 		"@commitlint/config-conventional": "^21.3.0",
 		"lefthook": "^2.3.3",
-		"secretlint": "^15.2.0"
+		"secretlint": "^15.5.0"
 	}
 }
