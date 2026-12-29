@@ -181,6 +181,17 @@ export class SubscribeDto {
   hideFromTimeline?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  filterHasImage?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  filterKeywords?: string[] | null;
+
+  @IsOptional()
   @ValidateNested()
   @Type(() => SelectorsDto)
   selectors?: SelectorsDto;
@@ -223,6 +234,17 @@ export class UpdateSubscriptionDto {
   @IsOptional()
   @IsBoolean()
   hideFromTimeline?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  filterHasImage?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  filterKeywords?: string[] | null;
 
   @IsOptional()
   @IsSafeUrl()

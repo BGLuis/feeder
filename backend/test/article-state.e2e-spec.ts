@@ -10,7 +10,9 @@ import { Notification } from '../src/feeds/entities/notification.entity';
 import { Source } from '../src/feeds/entities/source.entity';
 import { Subscription } from '../src/feeds/entities/subscription.entity';
 import { UserArticleState } from '../src/feeds/entities/user-article-state.entity';
+import { UpdateSubscriptionDto } from '../src/feeds/dto/feeds.dto';
 import { FeedsService } from '../src/feeds/feeds.service';
+import { matchesSubscriptionFilter } from '../src/feeds/subscription-filter.helper';
 import { UniqueUserArticleState1798300100000 } from '../src/migrations/1798300100000-UniqueUserArticleState';
 
 // Same requirements as pipeline.e2e-spec.ts: the rules here live in SQL and in
@@ -227,6 +229,92 @@ describe('Article read/saved state against MySQL (e2e)', () => {
 
     expect(await unreadTech()).toBe(0);
     expect(await idsWith('isRead')).toEqual(['tech-new', 'tech-old']);
+  });
+
+  describe('subscription filter', () => {
+    const listed = async (userId = me, query = {}) =>
+      (await service.getArticles(userId, query)).data.map((a) => a.id).sort();
+    const setFilter = (filter: UpdateSubscriptionDto) =>
+      service.updateSubscription(me, 'sub-tech', filter);
+
+    beforeEach(async () => {
+      await ds.query(
+        "UPDATE article SET title = 'Grande PROMOÇÃO', imageUrl = 'https://img' WHERE id = 'tech-new'",
+      );
+      await ds.query(
+        "UPDATE article SET content = 'sem imagem, 100% promocao' WHERE id = 'tech-old'",
+      );
+    });
+
+    it('hides articles from the list and the counters of that user only', async () => {
+      await setFilter({ filterHasImage: true });
+
+      expect(await listed()).toEqual(['news-new', 'news-old', 'tech-new']);
+      expect(await listed(me, { clustered: true })).not.toContain('tech-old');
+      expect((await service.getStats(me)).unreadCount).toBe(3);
+      expect(await service.getUnreadCounts(me)).toContainEqual({
+        subscriptionId: 'sub-tech',
+        sourceId: 'tech',
+        unreadCount: 1,
+      });
+      expect(await listed(other)).toEqual(['tech-new', 'tech-old']);
+    });
+
+    it.each([
+      [['promoção'], ['tech-new', 'tech-old']],
+      [['grande', 'inexistente'], ['tech-new']],
+      [['100%'], ['tech-old']],
+      [['%'], ['tech-old']],
+      [['_'], []],
+      [['!'], []],
+      [['inexistente'], []],
+      [[' '], ['tech-new', 'tech-old']],
+    ])('keywords %j list %j, as they do for webhooks', async (words, ids) => {
+      await setFilter({ filterKeywords: words });
+
+      expect(await listed(me, { tag: 'tech' })).toEqual(ids);
+
+      const sub = await ds
+        .getRepository(Subscription)
+        .findOneByOrFail({ id: 'sub-tech' });
+      const articles = await ds
+        .getRepository(Article)
+        .findBy({ source: { id: 'tech' } });
+      expect(
+        articles
+          .filter((article) => matchesSubscriptionFilter(sub, article))
+          .map((article) => article.id)
+          .sort(),
+      ).toEqual(ids);
+    });
+
+    it('requires an image and a keyword when both are set, until cleared', async () => {
+      await setFilter({ filterHasImage: true, filterKeywords: ['100%'] });
+      expect(await listed(me, { tag: 'tech' })).toEqual([]);
+
+      await setFilter({ filterHasImage: false, filterKeywords: [] });
+      expect(await listed(me, { tag: 'tech' })).toEqual([
+        'tech-new',
+        'tech-old',
+      ]);
+    });
+
+    it('does not mark as read what it hides', async () => {
+      await setFilter({ filterHasImage: true });
+      await service.markArticlesRead(me, { before: new Date(), tag: 'tech' });
+      expect(await idsWith('isRead')).toEqual(['tech-new']);
+    });
+
+    it('still lists a saved article, and lets digests through', async () => {
+      await service.setArticleSaved(me, 'tech-old', true);
+      await setFilter({ filterHasImage: true });
+      expect(await listed(me, { view: 'saved' })).toEqual(['tech-old']);
+
+      await ds.query(
+        "UPDATE article SET kind = 'DIGEST' WHERE id = 'tech-old'",
+      );
+      expect(await listed(me, { tag: 'tech' })).toContain('tech-old');
+    });
   });
 
   it('import sets flags, never clears them, and ignores what the user does not follow', async () => {

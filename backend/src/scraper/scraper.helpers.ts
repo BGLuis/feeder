@@ -156,6 +156,18 @@ export function parseDateValue(raw: unknown): Date | null {
   return null;
 }
 
+/**
+ * Some feeds list the oldest item first, so a cap on the raw order would never
+ * reach the new ones. Items without a date count as new, like when stored.
+ */
+export function newestFirst<T extends { pubDate?: string }>(items: T[]): T[] {
+  const time = (item: T) => parseDateValue(item.pubDate)?.getTime() ?? Infinity;
+  return items
+    .map((item) => ({ item, time: time(item) }))
+    .sort((a, b) => (a.time === b.time ? 0 : b.time - a.time))
+    .map(({ item }) => item);
+}
+
 export function customFeedMatchesSubscription(
   customFeed: {
     subscriptionIds?: string[] | null;
